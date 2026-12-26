@@ -1,0 +1,29 @@
+workflows:
+  manausfood-entregador-android:
+    name: ManausFood Entregador - APK Android
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      node: 20
+      java: 17
+    scripts:
+      - name: Instalar dependências
+        script: |
+          npm install
+      - name: Gerar projeto Android Capacitor
+        script: |
+          npx cap add android
+      - name: Aplicar permissões de GPS e notificações
+        script: |
+          node scripts/prepare-android.mjs
+      - name: Sincronizar plugins nativos
+        script: |
+          npx cap sync android
+          node scripts/prepare-android.mjs
+      - name: Compilar APK de teste
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/app-debug.apk
