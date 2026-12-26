@@ -1,48 +1,27 @@
-MANAUSFOOD ENTREGADOR — PROJETO ANDROID PARA CODEMAGIC
+MANAUSFOOD ENTREGADOR — APK ANDROID ATUALIZADO
 
-O arquivo www/index.html foi mantido exatamente como estava no projeto recebido.
-Nenhuma função, regra de negócio, tela ou integração do HTML foi alterada.
+O arquivo www/index.html contém a versão atualizada do aplicativo.
 
-COMPILAÇÃO NA NUVEM (CODEMAGIC)
+ALTERAÇÕES:
+- Área segura Android: botões e navegação respeitam a área reservada aos controles do aparelho.
+- Online/offline: a interface muda imediatamente ao tocar; a confirmação do servidor ocorre em seguida.
+- Atualização de chamadas e corridas a cada 5 segundos quando o app está visível.
+- Histórico de entregas concluídas e canceladas preservado no aparelho entre reinicializações.
+- Indicador separado do total acumulado de entregas concluídas.
+- Odômetro por GPS durante o percurso até o cliente, com persistência local por corrida.
+- Média de ganhos por quilômetro calculada usando a distância útil total registrada.
+- Refinamento visual mantendo a identidade ManausFood e as funções existentes.
+
+COMO GERAR O APK NO CODEMAGIC:
 1. Extraia este ZIP.
-2. Envie o conteúdo da pasta ManausFoodEntregadorAPK para um repositório GitHub.
-   O arquivo codemagic.yaml deve ficar na raiz do repositório, ao lado de package.json.
-3. Entre em https://codemagic.io/ e conecte sua conta GitHub.
-4. Adicione o repositório ManausFood Entregador.
-5. Selecione o workflow "ManausFood Entregador - APK Android".
-6. Clique em Start new build.
-7. Ao terminar, baixe o artefato app-debug.apk.
+2. Envie o conteúdo da pasta para o repositório GitHub, mantendo codemagic.yaml na raiz.
+3. No Codemagic, selecione o workflow "ManausFood Entregador - APK Android".
+4. Clique em Start new build.
+5. Baixe android/app/build/outputs/apk/debug/app-debug.apk nos artefatos.
 
-O workflow instala as dependências, gera a pasta Android pelo Capacitor,
-aplica as permissões declaradas, sincroniza os plugins e compila o APK de teste.
-Não é necessário instalar Android Studio no computador local.
+O workflow usa Java 21 e mac_mini_m2, configuração compatível com o build que já foi concluído anteriormente.
 
-COMPILAÇÃO LOCAL (OPCIONAL)
-Requisitos: Node.js 20+, Java 17 e Android SDK.
-1. npm install
-2. npx cap add android
-3. npm run android:prepare
-4. npx cap sync android
-5. npm run android:prepare
-6. cd android && ./gradlew assembleDebug
-APK: android/app/build/outputs/apk/debug/app-debug.apk
-
-PERMISSÕES
-O projeto declara permissões de notificações, localização precisa/aproximada,
-localização em segundo plano, serviço de primeiro plano para localização e
-manutenção do processo. O Android pode exigir que a permissão de localização
-"Permitir o tempo todo" seja concedida separadamente nas configurações do aparelho.
-
-IMPORTANTE SOBRE NOTIFICAÇÕES
-O som permanece o padrão do Android. O arquivo não configura ainda som personalizado.
-Notificações de eventos enquanto o app está fechado exigem envio remoto pelo backend
-(FCM); a verificação periódica em JavaScript não garante entrega com o processo encerrado.
-
-IMPORTANTE SOBRE GPS
-O HTML original já chama BackgroundGeolocation.addWatcher durante entregas em rota.
-O plugin nativo está listado nas dependências. O comportamento em segundo plano deve
-ser validado em aparelho Android real, com as permissões concedidas. Fabricantes podem
-aplicar restrições adicionais de bateria.
-
-O APK produzido por este workflow é um APK DEBUG para teste, não uma versão de loja
-assinada para publicação.
+OBSERVAÇÕES:
+- O histórico e odômetro adicionados nesta versão ficam persistidos localmente no aparelho deste entregador. Para histórico sincronizado entre aparelhos, é necessária persistência no Supabase.
+- Corridas concluídas antes desta atualização que já não existam no histórico do aparelho não podem ser reconstruídas pelo HTML.
+- APK DEBUG para testes; publicação na Play Store exige assinatura de release.

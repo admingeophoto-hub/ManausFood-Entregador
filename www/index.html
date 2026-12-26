@@ -1,58 +1,7 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><script>/* ManausFood: controle de chamadas ao Supabase */
-(()=>{if(window.__mfGate||!window.fetch)return;window.__mfGate=1;
-const real=window.fetch.bind(window),cache=new Map(),voando=new Map(),erros=[],fila=[];let ativos=0,gen=0;
-const LEITURAS={mf_chat_user:6000,mf_delivery_quote:5000,mf_na_cerca:10000,mf_store_search:10000,mf_store_followers_list:10000,mf_store_user_post_comments_list:5000,mf_store_user_post_interaction_state:5000,mf_store_user_profile_public:15000,manausfood_partner_get_product_addons:5000,mf_rides_for:6000,mf_open_rides:6000,mf_my_orders:8000,mf_partner_orders:8000,mf_my_etas:15000,
- mf_ride_chat:3000,mf_review_chat:3000,mf_help_store_chat:4000,mf_help_driver_chat:4000,mf_customer_order_msgs:3000,mf_partner_order_msgs:3000,mf_customer_direct_chat:8000,
- mf_help_store_inbox:8000,mf_help_driver_inbox:8000,mf_help_store_drivers:30000,mf_partner_threads:8000,mf_direct_inbox_actor:10000,mf_customer_direct_list:10000,
- mf_review_panel:15000,mf_review_public:30000,mf_fixed_service_driver_list:8000,mf_driver_history:30000,mf_driver_profile_read:30000,mf_today:8000,mf_partner_open_status:8000,
- mf_get_area:60000,mf_story_list:20000,mf_delivery:10000,mf_store_links_op:8000,manausfood_partner_dashboard:8000,mf_finance_partner_summary:15000,
- mf_store_profile_public:20000,mf_store_profile_identity_public:60000,mf_store_profile_layout_public:30000,mf_store_profile_visual_public:30000};
-function anota(nome,msg){erros.unshift(new Date().toLocaleTimeString('pt-BR')+' · '+nome+' · '+msg);erros.length=Math.min(erros.length,40)}
-function vaga(){return new Promise(ok=>{if(ativos<4){ativos++;ok()}else fila.push(ok)})}
-function libera(){const p=fila.shift();if(p)p();else ativos--}
-async function rede(input,init,nome,limite){const c=limite?new AbortController():null,t=c&&setTimeout(()=>c.abort(),limite),ini=Date.now();
- try{const r=await real(input,c?{...init,signal:c.signal}:init);
-  if(!r.ok){let m='';try{m=(await r.clone().json()).message||''}catch(e){}anota(nome,'erro '+r.status+' '+m)}
-  else if(Date.now()-ini>5000)anota(nome,'lento: '+Math.round((Date.now()-ini)/1000)+' s');
-  return r}
- catch(e){anota(nome,c?.signal.aborted?'sem resposta em '+limite/1000+' s':'falha de conexão: '+e.message);throw e}
- finally{clearTimeout(t)}}
-window.fetch=function(input,init){
- const url=String(input?.url||input);if(!url.includes('.supabase.co/rest/v1/'))return real(input,init);
- const metodo=String(init?.method||input?.method||'GET').toUpperCase(),rpc=(url.match(/\/rpc\/(\w+)/)||[])[1],nome=rpc||url.split('/rest/v1/')[1].split('?')[0];
- const corpo=typeof init?.body==='string'?init.body:'';let dados={};try{dados=JSON.parse(corpo||'{}')}catch(e){}
- const batida=rpc==='mf_driver_beat';
- let ttl=0;
- if(!rpc){if(metodo==='GET'||metodo==='HEAD')ttl=5000}
- else if(batida)ttl=15000;
- else if(rpc==='mf_driver_profile'){if(!('p_name' in dados))ttl=30000}
- else if(LEITURAS[rpc]&&!dados.p_body&&!dados.p_op)ttl=LEITURAS[rpc];
- if(!ttl){gen++;cache.clear();return rede(input,init,nome,0).finally(()=>{gen++;cache.clear()})}
- let cab='';try{const h=new Headers(init?.headers||input?.headers);cab=(h.get('authorization')||'')+(h.get('accept')||'')+(h.get('prefer')||'')+(h.get('range')||'')}catch(e){}
- const chave=batida?'batida':[metodo,url,corpo,cab].join('|'),agora=Date.now(),g=cache.get(chave);
- if(g&&g.ate>agora&&g.res)return Promise.resolve(g.res.clone());
- const vk=chave+'#'+gen;if(voando.has(vk))return voando.get(vk).then(r=>r.clone());
- const minha=gen;
- const p=(async()=>{await vaga();try{
-   let r;try{r=await rede(input,init,nome,20000)}catch(e){if(g?.bom&&agora-g.quando<60000){cache.set(chave,{...g,res:g.bom,ate:Date.now()+10000});return g.bom.clone()}throw e}
-   const falhas=r.ok?0:(g?.falhas||0)+1,bom=r.ok?r.clone():g?.bom,quando=r.ok?Date.now():g?.quando||0;
-   const espera=r.ok?ttl*(document.hidden?3:1):r.status===404?60000:Math.min(40000,5000*2**(falhas-1));
-   const usar=!r.ok&&r.status>=500&&bom&&Date.now()-quando<60000?bom.clone():r;
-   if(minha===gen||batida)cache.set(chave,{res:usar.clone(),ate:Date.now()+espera,bom,quando,falhas});
-   return usar}finally{libera()}})();
- voando.set(vk,p);p.finally(()=>voando.delete(vk)).catch(()=>{});
- return p.then(r=>r.clone())};
-/* diagnóstico: 5 toques seguidos no canto superior esquerdo */
-let toques=[];addEventListener('pointerdown',e=>{if(e.clientX>80||e.clientY>80)return;const a=Date.now();toques=toques.filter(t=>a-t<3000);toques.push(a);if(toques.length<5)return;toques=[];
- const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#111;color:#fff;padding:16px;overflow:auto;font:13px monospace;white-space:pre-wrap;overflow-wrap:anywhere';
- const b=document.createElement('button');b.textContent='Fechar';b.style.cssText='padding:10px 18px;border-radius:10px;border:0;margin-bottom:12px';b.onclick=()=>d.remove();
- d.append(b,document.createTextNode('\n'+(erros.join('\n\n')||'Nenhum erro ou demora registrado.')));document.body.append(d)},true);
-window.mfErros=()=>erros.slice();
-})();
-</script>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ManausFood | Entregador</title>
 <style>
 :root{--orange:#f0522a;--ink:#20232b;--muted:#747b87;--bg:#f5f6f8;--line:#e8eaf0;--green:#16865f;--navy:#211f29}
@@ -338,28 +287,59 @@ body:not(.mf-authenticated)>header.top,body:not(.mf-authenticated)>main.wrap,bod
 .mf-auth-form label{display:block;font-size:11px;font-weight:850;color:#424657;margin:11px 0 6px}.mf-auth-form input,.mf-auth-form select{width:100%;padding:12px 13px;border:1px solid #e2e1e9;border-radius:11px;background:#fff;color:#202333;outline:none}.mf-auth-form input:focus,.mf-auth-form select:focus{border-color:#8a65dc;box-shadow:0 0 0 3px #8a65dc1b}.mf-auth-submit{width:100%;margin-top:20px;padding:14px;border-radius:12px;background:linear-gradient(110deg,#6339bc,#9568ec);color:#fff;font-size:14px;font-weight:900;box-shadow:0 9px 22px #6b45bf38}.mf-auth-status{min-height:18px;font-size:12px;line-height:1.45;color:#b13b42;margin:10px 0 0}.mf-auth-privacy{font-size:10px;color:#9295a0;line-height:1.5;margin-top:20px}.mf-upload-row{display:flex;align-items:center;gap:12px}.mf-upload-row #mfAuthPhotoPreview{width:54px;height:54px;flex:0 0 54px;border-radius:50%;background:linear-gradient(135deg,#7044ca,#b28af8);background-size:cover;background-position:center;display:grid;place-items:center;color:white;font-weight:900}.mf-upload-btn{padding:10px 13px;border:1px solid #ddd5f0;border-radius:10px;color:#6842bd!important;margin:0!important;cursor:pointer}#mfAuthPhoto{display:none}.mf-auth-form .hidden{display:none!important}
 @media(max-width:760px){.mf-auth-gate{padding:0;display:block;background:#fff}.mf-auth-shell{min-height:100vh;display:flex;flex-direction:column;border-radius:0;box-shadow:none}.mf-auth-hero{min-height:260px;padding:23px;background-position:center 38%}.mf-auth-hero-copy{margin:24px 0 18px}.mf-auth-hero-copy h1{font-size:39px;margin:9px 0}.mf-auth-hero-copy p{font-size:12px;margin:0}.mf-auth-hero-foot{font-size:10px}.mf-auth-form{padding:24px 22px 34px}.mf-auth-form-head h2{font-size:26px}}
 
+
+/* Android / Capacitor: respect status bar and navigation bar safe areas */
+html{min-height:100%;height:100%;padding:0}
+body{min-height:100%;padding-top:env(safe-area-inset-top,0px);overscroll-behavior-y:contain}
+:root{--mf-safe-bottom:env(safe-area-inset-bottom,0px)}
+.driver-dock{padding-bottom:calc(12px + var(--mf-safe-bottom))!important}
+.bottomnav{bottom:0;padding-bottom:calc(10px + var(--mf-safe-bottom))!important}
+@media(max-width:760px){
+ body{padding-bottom:calc(74px + var(--mf-safe-bottom))}
+ .wrap{margin-bottom:calc(110px + var(--mf-safe-bottom))}
+ .driver-dock{bottom:calc(54px + var(--mf-safe-bottom));padding:9px 12px!important;border-radius:18px 18px 0 0}
+ .driver-dock .online{min-width:0;width:auto;max-width:56%;padding:10px 12px}
+ .dock-greeting{min-width:0;max-width:44%}
+ .dock-greeting b{font-size:12px}
+ .dock-greeting small{font-size:9px}
+ .bottomnav{min-height:calc(58px + var(--mf-safe-bottom));z-index:10010}
+ #mfwPainel{padding-bottom:var(--mf-safe-bottom)}
+ #mfwCorpo{padding-bottom:calc(24px + var(--mf-safe-bottom))}
+ #mfwTopo{top:calc(10px + env(safe-area-inset-top,0px))}
+ #cB{bottom:calc(84px + var(--mf-safe-bottom))!important}
+ #c{bottom:calc(88px + var(--mf-safe-bottom))!important;max-height:calc(100dvh - 150px - var(--mf-safe-bottom))!important}
+ #wa{bottom:calc(72px + var(--mf-safe-bottom))!important;max-height:calc(100dvh - 130px - var(--mf-safe-bottom))!important}
+}
+@media(max-width:420px){
+ .welcome h1{font-size:22px}
+ .panel{padding:13px}
+ .stats{gap:6px}
+ .stat b{font-size:15px}
+ .driver-dock .online{font-size:11px}
+}
+
+
+/* ManausFood Entregador — acabamento visual */
+:root{--orange:#f0522a;--navy:#172235;--bg:#f3f5f8;--line:#e6eaf0}
+.top{height:64px;border-bottom:1px solid rgba(225,230,238,.85)}
+.wrap{margin-top:20px}
+.welcome h1{font-size:clamp(23px,3vw,30px);letter-spacing:-1.2px}
+.online{border-radius:18px;box-shadow:0 8px 24px rgba(23,34,53,.07)}
+.panel{border-radius:22px;padding:20px;box-shadow:0 12px 32px rgba(23,34,53,.055)}
+.head h2{font-size:16px;letter-spacing:-.2px}
+.stat,.day-metric{border:1px solid rgba(225,230,238,.8)}
+.btn{min-height:42px;border-radius:12px;font-weight:800}
+.primary{background:linear-gradient(135deg,#f0522a,#ff7449);box-shadow:0 7px 16px rgba(240,82,42,.18)}
+.driver-dock{border-top:1px solid rgba(225,230,238,.8)}
+.driver-dock .online{border-radius:15px}
+.bottomnav{box-shadow:0 -8px 28px rgba(23,34,53,.08)}
+.bottomnav button{min-width:58px;padding:4px 6px;border-radius:12px}
+.bottomnav button:active{background:#fff0e9;color:#d94a27}
+#todayCount,#totalCompletedCount,#todayMoney,#todayDistance,#averagePerKm{font-variant-numeric:tabular-nums}
+
 </style>
 <style>.mfst{position:relative;display:inline-block;color:#c9c9d1;font-size:22px;letter-spacing:2px;line-height:1;white-space:nowrap;vertical-align:middle}.mfst i{position:absolute;left:0;top:0;overflow:hidden;font-style:normal;color:#820ad1}.mfst-p{display:inline-block;background:#fff;color:#222;border-radius:20px;padding:2px 8px;font-size:13px}</style>
 <script>function mfStars(v){v=Number(v)||0;return '<span class="mfst" role="img" aria-label="'+v+' de 5 estrelas"><i style="width:'+v*20+'%">★★★★★</i>★★★★★</span>'}</script>
-
-<style id="mf-driver-photo-layer-fix">
-/* Foto pessoal como camada real do aplicativo, atrás dos painéis e da navegação. */
-body.has-photo{background:transparent!important;position:relative;isolation:isolate}
-body.has-photo::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(135deg,rgba(8,15,25,.18),rgba(8,15,25,.08)),var(--user-bg);background-size:var(--user-bg-size,cover);background-position:var(--user-bg-position,center);background-repeat:no-repeat}
-body.has-photo>#mfAuthGate,body.has-photo>.top,body.has-photo>.wrap,body.has-photo>.driver-dock,body.has-photo>.bottomnav,body.has-photo>#myDayPage{position:relative;z-index:1}
-body.has-photo>.top{position:sticky;top:0;z-index:5}
-body.has-photo>.modalback{position:fixed;z-index:1000}
-body.has-photo>.modalback.hidden{display:none!important}
-.mf-navigation-modal p{color:var(--muted);line-height:1.5;margin:0 0 16px}
-.mf-navigation-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.mf-navigation-options .btn{min-height:48px}
-@media(max-width:480px){.mf-navigation-options{grid-template-columns:1fr}}
-body.has-photo .top,body.has-photo .panel,body.has-photo .online,body.has-photo .call,body.has-photo .myday-panel,body.has-photo .day-metric,body.has-photo .day-detail-panel{background-color:rgba(255,255,255,.76)!important;backdrop-filter:blur(5px)}
-body.has-photo[data-theme="dark"] .top,body.has-photo[data-theme="dark"] .panel,body.has-photo[data-theme="dark"] .online,body.has-photo[data-theme="dark"] .call,body.has-photo[data-theme="dark"] .myday-panel,body.has-photo[data-theme="dark"] .day-metric,body.has-photo[data-theme="dark"] .day-detail-panel{background-color:rgba(13,22,35,.72)!important}
-body.has-photo .bottomnav,body.has-photo .driver-dock{background:rgba(255,255,255,.72)!important;backdrop-filter:blur(5px)}
-body.has-photo[data-theme="dark"] .bottomnav,body.has-photo[data-theme="dark"] .driver-dock{background:rgba(13,22,35,.72)!important}
-body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"],body.has-photo [class*="map"]{background:transparent!important}
-</style>
 </head>
 <body>
 <section id="mfAuthGate" class="mf-auth-gate">
@@ -373,7 +353,7 @@ body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"]
      <label>Nome completo</label><input id="mfAuthName" autocomplete="name" placeholder="Seu nome completo">
      <label>Foto de perfil</label><div class="mf-upload-row"><div id="mfAuthPhotoPreview">MF</div><label class="mf-upload-btn" for="mfAuthPhoto">Escolher foto</label><input id="mfAuthPhoto" type="file" accept="image/*"></div>
      <label>Tipo de veículo</label><select id="mfAuthVehicle"><option value="">Selecione</option><option>Moto</option><option>Carro</option><option>Bicicleta</option><option>Outro</option></select>
-     <label>Modelo</label><input id="mfAuthModel" maxlength="60" placeholder="Ex.: Honda CG 160"><label>Cor do veículo</label><select id="mfAuthColor"><option value="">Selecione a cor</option><option>Amarela</option><option>Azul</option><option>Bege</option><option>Branca</option><option>Cinza</option><option>Dourada</option><option>Grená</option><option>Laranja</option><option>Marrom</option><option>Prata</option><option>Preta</option><option>Rosa</option><option>Roxa</option><option>Verde</option><option>Vermelha</option><option>Fantasia</option></select>
+     <label>Modelo e cor</label><input id="mfAuthModel" placeholder="Ex.: Honda CG preta">
      <label>Placa</label><input id="mfAuthPlate" maxlength="12" placeholder="ABC1D23">
     </div>
     <label>Telefone com DDD</label><input id="mfAuthPhone" inputmode="tel" autocomplete="tel" placeholder="(92) 99999-9999" required>
@@ -394,7 +374,7 @@ body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"]
 <div class="grid"><div>
 <section class="panel" id="currentRidePanel"><div class="head"><h2>Minha corrida atual</h2><span class="pill" id="activeStatus">Sem corrida ativa</span></div><div id="activeRide" class="empty">Nenhuma entrega em andamento.</div></section>
 <section class="panel hidden" id="nextRidePanel"><div class="head"><h2>Próxima corrida</h2><span class="pill orange">Reserva</span></div><div id="nextRide" class="empty">Você pode aceitar uma segunda chamada enquanto estiver em uma entrega. Ela ficará na fila para depois.</div></section>
-<section class="panel" id="callsPanel"><div class="head"><h2>Corridas disponíveis</h2><span class="pill orange" id="callCount">0 chamados</span></div><div class="notice">Sua corrida atual fica sempre no topo. Os novos chamados aparecem abaixo para você aceitar ou recusar.</div><div id="calls"><div class="empty">Ative o modo online para receber chamados.</div></div></section>
+<section class="panel" id="callsPanel"><div class="head"><h2>Chamados disponíveis</h2><span class="pill orange" id="callCount">0 chamados</span></div><div class="notice">Sua corrida atual fica sempre no topo. Os novos chamados aparecem abaixo para você aceitar ou recusar.</div><div id="calls"><div class="empty">Ative o modo online para receber chamados.</div></div></section>
 </div><aside>
 
 
@@ -413,6 +393,7 @@ body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"]
  <div class="myday-page-summary">
   <button class="day-metric" onclick="showDayDetail('deliveries')"><span class="day-metric-icon">📦</span><small>Entregas concluídas</small><b id="todayCount">0</b><em>Ver entregas <span>→</span></em></button>
   <button class="day-metric" onclick="showDayDetail('earnings')"><span class="day-metric-icon">💰</span><small>Ganhos de hoje</small><b id="todayMoney">R$ 0,00</b><em>Ver cada corrida <span>→</span></em></button>
+  <div class="day-metric"><span class="day-metric-icon">🏆</span><small>Total de entregas concluídas</small><b id="totalCompletedCount">0</b><em>Acumulado do seu histórico</em></div>
   <div class="day-metric"><span class="day-metric-icon">📍</span><small>Odômetro de entregas</small><b id="todayDistance">0 km</b><em>Distância útil acumulada</em></div>
   <div class="day-metric"><span class="day-metric-icon">📊</span><small>Média por quilômetro</small><b id="averagePerKm">R$ 0,00</b><em id="averageBands">R$ 0 / 100 km · R$ 0 / 1.000 km</em></div>
  </div>
@@ -420,7 +401,7 @@ body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"]
  <div class="day-detail-panel hidden" id="dayDetailPanel"><div class="day-detail-head"><div><span class="myday-kicker">DETALHAMENTO</span><h2 id="dayDetailTitle">Entregas de hoje</h2></div><button class="btn secondary" onclick="closeDayDetail()">Fechar detalhes</button></div><div id="dayDetailContent"></div></div>
  <p class="myday-note">O odômetro soma somente a distância útil das entregas concluídas: do estabelecimento até o cliente. O deslocamento até a loja não entra na conta.</p>
 </section>
-<div id="navigationChooser" class="modalback hidden" role="dialog" aria-modal="true" aria-labelledby="navigationChooserTitle"><div class="modal mf-navigation-modal"><h2 id="navigationChooserTitle">Iniciar navegação</h2><p>O ManausFood continuará gerenciando a corrida. Escolha o aplicativo para traçar a rota até o cliente.</p><div class="mf-navigation-options"><button type="button" class="btn dark" onclick="launchExternalNavigation('waze')">Abrir no Waze</button><button type="button" class="btn primary" onclick="launchExternalNavigation('google')">Abrir no Google Maps</button></div><button type="button" class="btn secondary" style="width:100%;margin-top:10px" onclick="document.getElementById('navigationChooser').classList.add('hidden')">Agora não</button></div></div><div class="modalback hidden" id="settingsModal" onclick="if(event.target===this)closeSettings()"><div class="modal settings-modal"><div class="head"><h2>Configurações</h2><button class="btn secondary" onclick="closeSettings()">Fechar</button></div>
+<div class="modalback hidden" id="settingsModal" onclick="if(event.target===this)closeSettings()"><div class="modal settings-modal"><div class="head"><h2>Configurações</h2><button class="btn secondary" onclick="closeSettings()">Fechar</button></div>
 <div class="head"><b>Aparência do aplicativo</b><span class="pill">Personalizar</span></div>
 <div class="settings-actions"><button class="btn dark" onclick="openDriverProfile()">Meu cadastro / Perfil</button></div>
 <div class="settings-actions"><button class="btn secondary" id="lightThemeBtn" onclick="setTheme('light')">☀ Claro</button><button class="btn secondary" id="darkThemeBtn" onclick="setTheme('dark')">☾ Escuro</button></div>
@@ -463,7 +444,7 @@ body.has-photo .leaflet-container,body.has-photo .map,body.has-photo [id*="map"]
   <label>Nome completo</label><input id="driverFullName" maxlength="100" placeholder="Seu nome completo">
   <label>Telefone com DDD</label><input id="driverPhone" inputmode="tel" maxlength="20" placeholder="Ex.: 92999999999">
   <label>Tipo de veículo</label><select id="driverVehicle" style="width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;margin:7px 0 12px"><option value="">Selecione</option><option value="Moto">Moto</option><option value="Carro">Carro</option><option value="Bicicleta">Bicicleta</option><option value="Outro">Outro</option></select>
-  <label>Modelo (opcional)</label><input id="driverVehicleModel" maxlength="60" placeholder="Ex.: Honda CG 160"><label>Cor do veículo</label><select id="driverVehicleColor"><option value="">Selecione a cor</option><option>Amarela</option><option>Azul</option><option>Bege</option><option>Branca</option><option>Cinza</option><option>Dourada</option><option>Grená</option><option>Laranja</option><option>Marrom</option><option>Prata</option><option>Preta</option><option>Rosa</option><option>Roxa</option><option>Verde</option><option>Vermelha</option><option>Fantasia</option></select>
+  <label>Modelo / cor (opcional)</label><input id="driverVehicleModel" maxlength="80" placeholder="Ex.: Honda CG preta">
   <label>Placa (quando aplicável)</label><input id="driverPlate" maxlength="12" placeholder="ABC1D23">
   <p class="muted" style="font-size:11px;line-height:1.4">A foto será enviada ao cadastro do ManausFood para aparecer também no painel do estabelecimento.</p>
   <div class="actions"><button class="btn secondary" onclick="closeDriverProfile()">Cancelar</button><button class="btn primary" id="saveDriverProfile">Salvar cadastro</button></div>
@@ -477,34 +458,54 @@ const $=s=>document.querySelector(s);
 let online=false,active=null,next=null,history=[],calls=[],messages=[],messageTarget=null;
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function sampleCalls(){return []}
+function sampleCalls(){return [
+{id:'demo1',store:'Mercadinho da Comunidade',prep:'Pedido recebido pela loja',storeKm:.5,clientKm:2.5,totalKm:3,pay:5,client:'Cliente — Comunidade',eta:14,stage:'accepted'},
+{id:'demo2',store:'Lanchonete Central',prep:'Pedido em preparo',storeKm:1,clientKm:1.8,totalKm:2.8,pay:8,client:'Cliente — Comunidade',eta:19,stage:'accepted'}
+]}
 function rate(pay,km){return km>0?money(pay/km)+'/km':'—'}
-function callCard(c,queued=false){return `<article class="call"><div class="calltop"><div><h3>${esc(c.store)}</h3><p>${esc(c.prep)} · ${c.eta||'—'} min estimados</p></div><div class="money">${money(c.pay)}</div></div><div class="route"><div><small>Você → loja</small><b>${c.semGps?'sem GPS':c.storeKm.toLocaleString('pt-BR')+' km'}</b></div><div><small>Loja → cliente</small><b>${c.semDestino?'—':c.clientKm.toLocaleString('pt-BR')+' km'}</b></div><div><small>Distância total</small><b>${c.semGps||c.semDestino?'—':c.totalKm.toLocaleString('pt-BR')+' km'}</b></div></div><div class="location-pair"><div><b>📍 LOCAL DE RETIRADA — ESTABELECIMENTO</b><span>${esc(c.storeAddress||'Endereço do estabelecimento será carregado do cadastro da loja.')}</span></div></div><div class="rate">Ganho estimado: ${rate(c.pay,c.totalKm)} · Você recebe ${money(c.pay)} pela entrega</div><div class="actions"><button class="btn primary" onclick="acceptCall('${c.id}')">${queued?'Reservar próxima corrida':'Aceitar entrega'}</button><button class="btn secondary" onclick="rejectCall('${c.id}')">Recusar</button></div></article>`}
+function callCard(c,queued=false){return `<article class="call"><div class="calltop"><div><h3>${esc(c.store)}</h3><p>${esc(c.prep)} · ${c.eta||'—'} min estimados</p></div><div class="money">${money(c.pay)}</div></div><div class="route"><div><small>Você → loja</small><b>${c.storeKm.toLocaleString('pt-BR')} km</b></div><div><small>Loja → cliente</small><b>${c.clientKm.toLocaleString('pt-BR')} km</b></div><div><small>Distância total</small><b>${c.totalKm.toLocaleString('pt-BR')} km</b></div></div><div class="location-pair"><div><b>📍 LOCAL DE RETIRADA — ESTABELECIMENTO</b><span>${esc(c.storeAddress||'Endereço do estabelecimento será carregado do cadastro da loja.')}</span></div></div><div class="rate">Ganho estimado: ${rate(c.pay,c.totalKm)} · Você recebe ${money(c.pay)} pela entrega</div><div class="actions"><button class="btn primary" onclick="acceptCall('${c.id}')">${queued?'Reservar próxima corrida':'Aceitar entrega'}</button><button class="btn secondary" onclick="rejectCall('${c.id}')">Recusar</button></div></article>`}
 const DRIVER_METRICS_KEY='mf_driver_lifetime_metrics_v1';
+const DRIVER_HISTORY_KEY='mf_driver_completed_history_v2';
+function readDriverHistory(){
+ try{return JSON.parse(localStorage.getItem(DRIVER_HISTORY_KEY)||'[]').filter(x=>x&&x.at)}
+ catch(e){return []}
+}
+function saveDriverHistory(){
+ try{localStorage.setItem(DRIVER_HISTORY_KEY,JSON.stringify(history.slice(0,1500)))}
+ catch(e){console.warn('Não foi possível salvar todo o histórico local.',e)}
+}
+history=readDriverHistory();
 function readDriverMetrics(){
- if(window.__mfServerMetrics)return window.__mfServerMetrics;
  try{return JSON.parse(localStorage.getItem(DRIVER_METRICS_KEY)||'{"usefulKm":0,"earnings":0,"rides":0}')}
  catch(e){return {usefulKm:0,earnings:0,rides:0}}
 }
 function saveCompletedRideMetrics(ride){
  if(ride.metricsRecorded)return;
- const km=Math.max(0,Number(ride.clientKm||0));
+ const km=Math.max(0,Number(ride.totalKm||ride.clientKm||0));
  const pay=Math.max(0,Number(ride.pay||0));
  if(!km&&!pay)return;
- const m=readDriverMetrics();m.usefulKm=Number(m.usefulKm||0)+km;m.earnings=Number(m.earnings||0)+pay;m.rides=Number(m.rides||0)+1;
- try{localStorage.setItem(DRIVER_METRICS_KEY,JSON.stringify(m));ride.metricsRecorded=true}catch(e){console.warn('Não foi possível salvar o odômetro local.')}
+ const m=readDriverMetrics();
+ m.usefulKm=Number(m.usefulKm||0)+km;
+ m.earnings=Number(m.earnings||0)+pay;
+ m.rides=Number(m.rides||0)+1;
+ try{
+  localStorage.setItem(DRIVER_METRICS_KEY,JSON.stringify(m));
+  ride.metricsRecorded=true;
+ }catch(e){console.warn('Não foi possível salvar o odômetro local.',e)}
 }
 function updateMyDay(){
  const now=new Date();
  $('#myDayDate').textContent=now.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'});
  const today=todayCompleted();
  const todayEarnings=today.reduce((sum,r)=>sum+Number(r.pay||0),0);
- const todayKm=today.reduce((sum,r)=>sum+Number(r.clientKm||0),0);
+ const todayKm=today.reduce((sum,r)=>sum+Number(r.totalKm||r.clientKm||0),0);
  const lifetime=readDriverMetrics();
  const usefulKm=Number(lifetime.usefulKm||0);
  const totalEarned=Number(lifetime.earnings||0);
  const average=usefulKm>0?totalEarned/usefulKm:0;
  $('#todayCount').textContent=today.length;
+ const totalCount=Number(lifetime.rides||history.filter(r=>!r.cancelled).length);
+ const totalNode=$('#totalCompletedCount');if(totalNode)totalNode.textContent=totalCount.toLocaleString('pt-BR');
  $('#todayMoney').textContent=money(todayEarnings);
  $('#todayDistance').textContent=usefulKm.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km';
  $('#averagePerKm').textContent=money(average)+'/km';
@@ -528,7 +529,7 @@ if(active)rideColumn.appendChild(currentPanel);
 if(next)rideColumn.appendChild(nextPanel);
 rideColumn.appendChild(availablePanel);
 $('#onlineBtn').classList.toggle('on',online);$('#onlineBtn').setAttribute('aria-pressed',online);$('#onlineText').textContent=online?'Você está online':'Você está offline';
-$('#callCount').textContent=calls.length+(calls.length===1?' corrida':' corridas');$('#calls').innerHTML=(online||calls.length)?(calls.length?calls.map(c=>callCard(c,!!active)).join(''):'<div class="empty">Procurando chamados próximos…<br>Você receberá avisos de pedidos em preparo.</div>'):'<div class="empty">Ative o modo online para receber chamados.</div>';
+$('#callCount').textContent=calls.length+' chamados';$('#calls').innerHTML=(online||calls.length)?(calls.length?calls.map(c=>callCard(c,!!active)).join(''):'<div class="empty">Procurando chamados próximos…<br>Você receberá avisos de pedidos em preparo.</div>'):'<div class="empty">Ative o modo online para receber chamados.</div>';
 $('#activeStatus').textContent=active?(active.stage==='at_store'?'No estabelecimento':active.stage==='on_route'?'A caminho do cliente':'Entrega aceita'):'Sem corrida ativa';
 if(active){
 let stageText=active.stage==='accepted'?'Vá até o estabelecimento. Você já pode conversar com a loja.':active.stage==='at_store'?'Você informou que chegou. Agora pode conversar com o cliente antes de iniciar o percurso.':'Entrega em andamento. Siga até o cliente.';
@@ -536,8 +537,8 @@ let stageActions=active.cancelled&&active.returnRequired?`<div class="notice" st
 $('#activeRide').innerHTML=`<article class="call"><div class="calltop"><div><h3>${esc(active.store)}</h3><p>${esc(active.client)} · ${stageText}</p></div><b class="money">${money(active.pay)}</b></div><div class="route"><div><small>Até a loja</small><b>${active.storeKm} km</b></div><div><small>Até o cliente</small><b>${active.clientKm} km</b></div><div><small>Total</small><b>${active.totalKm} km</b></div></div><div class="rate">${rate(active.pay,active.totalKm)} · Pagamento da corrida: ${money(active.pay)}</div><div class="location-pair"><div><b>📍 ENDEREÇO DE RETIRADA — ESTABELECIMENTO</b><span>${esc(active.storeAddress||'Endereço será carregado automaticamente do cadastro do estabelecimento.')}</span><div class="location-actions"><button class="btn dark" onclick="navigateToStore('google')">Google Maps</button><button class="btn dark" onclick="navigateToStore('waze')">Waze</button></div></div>${active.stage==='on_route'?`<div><b>🏁 ENDEREÇO DE ENTREGA — CLIENTE</b><span>${esc(active.destinationAddress||'Endereço será carregado automaticamente dos dados do pedido.')}</span><div class="location-actions"><button class="btn dark" onclick="navigateToCustomer('google')">Google Maps</button><button class="btn dark" onclick="navigateToCustomer('waze')">Waze</button></div></div>`:''}</div><div class="actions" style="flex-wrap:wrap">${stageActions}</div></article>`;
 }else $('#activeRide').innerHTML='<div class="empty">Nenhuma entrega em andamento.</div>';
 $('#nextRide').innerHTML=next?callCard(next,true)+`<div class="actions"><button class="btn danger" onclick="cancelRide('next')">Cancelar próxima corrida</button></div>`:'<div class="empty">Você pode aceitar uma segunda chamada enquanto estiver em uma entrega. Ela ficará na fila para depois.</div>';
-$('#historyCount').textContent=history.length;$('#history').innerHTML=history.length?history.map((h,i)=>{const within48=Date.now()-h.at<=48*60*60*1000;return `<div class="item" style="align-items:flex-start"><div style="flex:1"><b>${esc(h.store)}</b><small>${h.cancelled?'Corrida cancelada':'Entrega concluída'} · ${h.clientKm} km · ${new Date(h.at).toLocaleString('pt-BR')}</small>${h.cancelled?`<small>Motivo: ${esc(h.reason||'Não informado')}</small><small>Status da devolução: ${h.returnStatus==='returned_confirmed'?'Produto devolvido e recebido pelo estabelecimento':h.returnStatus==='dispute_open'?'Divergência contestada — aguardando análise humana':h.returnStatus==='awaiting_store_confirmation'?'GPS confirmou retorno; aguardando confirmação da loja (não bloqueia novas corridas)':h.returnRequired?'Devolução obrigatória / pendente':'Não exigida'}</small>`:within48?`<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button class="btn secondary" onclick="openHistoryMessage(${i},'establishment')">Mensagem ao estabelecimento</button><button class="btn secondary" onclick="openHistoryMessage(${i},'customer')">Mensagem ao cliente</button></div>`:'<small>Prazo de mensagens encerrado (48 horas).</small>'}</div><b style="color:${h.cancelled?'var(--red)':'var(--green)'}">${h.cancelled?'Cancelada':money(h.pay)}</b></div>`}).join(''):'<div class="empty">Suas entregas concluídas aparecerão aqui.</div>';
-const completed=todayCompleted();$('#todayCount').textContent=completed.length;$('#todayMoney').textContent=money(completed.reduce((a,h)=>a+h.pay,0));let km=completed.reduce((a,h)=>a+h.totalKm,0);$('#todayKm').textContent=km?money(completed.reduce((a,h)=>a+h.pay,0)/km):'—';
+$('#historyCount').textContent=history.filter(h=>!h.cancelled).length;$('#history').innerHTML=history.length?history.map((h,i)=>{const within48=Date.now()-h.at<=48*60*60*1000;return `<div class="item" style="align-items:flex-start"><div style="flex:1"><b>${esc(h.store)}</b><small>${h.cancelled?'Corrida cancelada':'Entrega concluída'} · ${(h.totalKm||h.clientKm||0)} km · ${new Date(h.at).toLocaleString('pt-BR')}</small>${h.cancelled?`<small>Motivo: ${esc(h.reason||'Não informado')}</small><small>Status da devolução: ${h.returnStatus==='returned_confirmed'?'Produto devolvido e recebido pelo estabelecimento':h.returnStatus==='dispute_open'?'Divergência contestada — aguardando análise humana':h.returnStatus==='awaiting_store_confirmation'?'GPS confirmou retorno; aguardando confirmação da loja (não bloqueia novas corridas)':h.returnRequired?'Devolução obrigatória / pendente':'Não exigida'}</small>`:within48?`<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button class="btn secondary" onclick="openHistoryMessage(${i},'establishment')">Mensagem ao estabelecimento</button><button class="btn secondary" onclick="openHistoryMessage(${i},'customer')">Mensagem ao cliente</button></div>`:'<small>Prazo de mensagens encerrado (48 horas).</small>'}</div><b style="color:${h.cancelled?'var(--red)':'var(--green)'}">${h.cancelled?'Cancelada':money(h.pay)}</b></div>`}).join(''):'<div class="empty">Suas entregas concluídas aparecerão aqui.</div>';
+const completed=history.filter(h=>!h.cancelled);$('#todayCount').textContent=completed.length;$('#todayMoney').textContent=money(completed.reduce((a,h)=>a+h.pay,0));let km=completed.reduce((a,h)=>a+h.totalKm,0);$('#todayKm').textContent=km?money(completed.reduce((a,h)=>a+h.pay,0)/km):'—';
 }
 function acceptCall(id){const c=calls.find(x=>x.id===id);if(!c)return;if(active){if(next){alert('Você já tem uma próxima corrida reservada.');return}next={...c,stage:'accepted'}}else active={...c,stage:'accepted'};calls=calls.filter(x=>x.id!==id);render()}
 function rejectCall(id){calls=calls.filter(x=>x.id!==id);render()}
@@ -554,7 +555,7 @@ if(mustReturn){
 active={...ride,cancelled:true,reason:reason.trim(),returnRequired:true,returnStatus:'return_pending',cancelRequestedAt:Date.now()};
 alert('Cancelamento registrado. Retorne ao estabelecimento com o produto. Depois, use “Registrar devolução” para solicitar a confirmação do recebimento.');
 }else{
-history.unshift({...ride,at:Date.now(),cancelled:true,reason:reason.trim(),returnRequired:false,returnStatus:'not_required'});
+history.unshift({...ride,at:Date.now(),cancelled:true,reason:reason.trim(),returnRequired:false,returnStatus:'not_required'});saveDriverHistory();
 if(which==='next'){next=null;}else{active=next;next=null;}
 }
 render();
@@ -626,9 +627,9 @@ function showDayDetail(kind){
  document.getElementById('dayDetailTitle').textContent=kind==='earnings'?'Ganhos por corrida':'Entregas concluídas';
  if(!rows.length){content.innerHTML='<div class="empty">Ainda não há entregas concluídas hoje.</div>';}
  else if(kind==='earnings'){
-  content.innerHTML=rows.map((r,i)=>`<div class="day-detail-row"><div><b>${esc(r.store||'Estabelecimento')}</b><small>${new Date(r.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · ${Number(r.clientKm||0).toLocaleString('pt-BR')} km</small></div><div class="day-detail-value">${money(r.pay)}</div></div>`).join('')+`<div class="day-detail-total"><span>Total de ${rows.length} corridas</span><span>${money(rows.reduce((a,r)=>a+Number(r.pay||0),0))}</span></div>`;
+  content.innerHTML=rows.map((r,i)=>`<div class="day-detail-row"><div><b>${esc(r.store||'Estabelecimento')}</b><small>${new Date(r.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · ${Number(r.totalKm||r.clientKm||0).toLocaleString('pt-BR')} km</small></div><div class="day-detail-value">${money(r.pay)}</div></div>`).join('')+`<div class="day-detail-total"><span>Total de ${rows.length} corridas</span><span>${money(rows.reduce((a,r)=>a+Number(r.pay||0),0))}</span></div>`;
  }else{
-  content.innerHTML=rows.map((r,i)=>`<div class="day-detail-row"><div><b>${esc(r.store||'Estabelecimento')}</b><small>${new Date(r.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · ${esc(r.client||'Cliente')} · ${Number(r.clientKm||0).toLocaleString('pt-BR')} km</small></div><div class="day-detail-value">${money(r.pay)}</div></div>`).join('');
+  content.innerHTML=rows.map((r,i)=>`<div class="day-detail-row"><div><b>${esc(r.store||'Estabelecimento')}</b><small>${new Date(r.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · ${esc(r.client||'Cliente')} · ${Number(r.totalKm||r.clientKm||0).toLocaleString('pt-BR')} km</small></div><div class="day-detail-value">${money(r.pay)}</div></div>`).join('');
  }
  panel.classList.remove('hidden');
  panel.scrollIntoView({behavior:'smooth',block:'start'});
@@ -649,7 +650,6 @@ function applyPhotoSettings(){
  document.body.style.setProperty('--user-bg-position',`${photoX}% ${photoY}%`);
  document.body.style.setProperty('--user-bg-size',`${photoZoom}%`);
  document.body.classList.add('has-photo');
- document.documentElement.style.setProperty('--mf-driver-photo-active','1');
  const preview=document.getElementById('bgPreview');
  preview.style.backgroundImage=`url("${photoDraft}")`;
  preview.style.backgroundPosition=`${photoX}% ${photoY}%`;
@@ -715,47 +715,14 @@ function initPhotoEditorDrag(){
  screen.addEventListener('pointerup',stop);screen.addEventListener('pointercancel',stop);
 }
 function arrivedAtStore(){if(!active)return;active.stage='at_store';render()}
-function startRoute(){
- if(!active||active.stage!=='at_store')return;
- const hasDestination=(active.destinationLat!=null&&active.destinationLng!=null)||!!active.destinationAddress;
- if(!hasDestination){alert('O endereço ou as coordenadas do cliente ainda não estão disponíveis.');return}
- document.getElementById('navigationChooser')?.classList.remove('hidden');
-}
-function launchExternalNavigation(provider){
- if(!active||active.stage!=='at_store')return;
- active.stage='on_route';render();
- const destination=active.destinationLat!=null&&active.destinationLng!=null?active.destinationLat+','+active.destinationLng:(active.destinationAddress||'');
- const win=window.open('about:blank','_blank');
- if(!win){alert('Permita pop-ups para abrir o aplicativo de navegação.');return}
- document.getElementById('navigationChooser')?.classList.add('hidden');
- const openWithPosition=()=>{
-  const isCoords=/^[-\\d.]+,\\s*[-\\d.]+$/.test(String(destination));
-  let url='';
-  if(provider==='waze'){
-   url=isCoords?'https://waze.com/ul?ll='+encodeURIComponent(destination)+'&navigate=yes':'https://waze.com/ul?q='+encodeURIComponent(destination)+'&navigate=yes';
-  }else{
-   const params=new URLSearchParams({api:'1',destination:String(destination),travelmode:'driving'});
-   if(pos?.latitude!=null&&pos?.longitude!=null)params.set('origin',pos.latitude+','+pos.longitude);
-   url='https://www.google.com/maps/dir/?'+params.toString();
-  }
-  win.location.href=url;
- };
- if(navigator.geolocation?.getCurrentPosition){
-  navigator.geolocation.getCurrentPosition(p=>{pos=p.coords;openWithPosition()},openWithPosition,{enableHighAccuracy:true,timeout:7000,maximumAge:15000});
- }else openWithPosition();
-}
+function startRoute(){if(!active||active.stage!=='at_store')return;active.stage='on_route';render();const destination=active.destinationLat!=null&&active.destinationLng!=null?active.destinationLat+','+active.destinationLng:(active.destinationAddress||'');openNavigation(destination,'google')}
 function openNavigation(destination,provider){
- if(!destination){alert('A localização ainda não está disponível.');return}
- const win=window.open('about:blank','_blank');
- if(!win){alert('Permita pop-ups para abrir o aplicativo de navegação.');return}
- const isCoords=typeof destination==='string'&&/^[-\\d.]+,\\s*[-\\d.]+$/.test(destination);
- const build=()=>{
-  let url='';
-  if(provider==='waze')url=isCoords?'https://waze.com/ul?ll='+encodeURIComponent(destination)+'&navigate=yes':'https://waze.com/ul?q='+encodeURIComponent(destination)+'&navigate=yes';
-  else {const q=new URLSearchParams({api:'1',destination:String(destination),travelmode:'driving'});if(pos?.latitude!=null&&pos?.longitude!=null)q.set('origin',pos.latitude+','+pos.longitude);url='https://www.google.com/maps/dir/?'+q.toString()}
-  win.location.href=url;
- };
- if(navigator.geolocation?.getCurrentPosition)navigator.geolocation.getCurrentPosition(p=>{pos=p.coords;build()},build,{enableHighAccuracy:true,timeout:7000,maximumAge:15000});else build();
+if(!destination){alert('A localização ainda não está disponível neste chamado de demonstração. Na integração, o endereço e as coordenadas serão carregados automaticamente do cadastro do estabelecimento ou do pedido.');return}
+const isCoords=typeof destination==='string'&&/^[-\d.]+,\s*[-\d.]+$/.test(destination);
+let url='';
+if(provider==='waze')url=isCoords?'https://waze.com/ul?ll='+encodeURIComponent(destination)+'&navigate=yes':'https://waze.com/ul?q='+encodeURIComponent(destination)+'&navigate=yes';
+else url='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination)+'&travelmode=driving';
+window.open(url,'_blank','noopener,noreferrer');
 }
 function navigateToStore(provider='google'){
 if(!active)return;
@@ -768,7 +735,7 @@ const destination=active.destinationLat!=null&&active.destinationLng!=null?activ
 openNavigation(destination,provider);
 }
 function navigateWithWaze(){navigateToCustomer('waze')}
-function finishRide(){if(!active||active.stage!=='on_route'){alert('Inicie o percurso antes de registrar a entrega concluída.');return}const completed={...active,at:Date.now(),completedAt:Date.now(),status:'completed',usefulKm:Number(active.clientKm||0)};saveCompletedRideMetrics(completed);history.unshift(completed);active=next;next=null;render()}
+function finishRide(){if(!active||active.stage!=='on_route'){alert('Inicie o percurso antes de registrar a entrega concluída.');return}const completed={...active,at:Date.now(),completedAt:Date.now(),status:'completed',usefulKm:Number(active.clientKm||0)};saveCompletedRideMetrics(completed);history.unshift(completed);saveDriverHistory();active=next;next=null;render()}
 let messageContext=null;
 function openMessage(target){if(!active){alert('Aceite uma entrega primeiro.');return}if(target==='customer'&&active.stage==='accepted'){alert('Para falar com o cliente, primeiro informe que chegou ao estabelecimento.');return}messageContext={kind:'active',ride:active};showMessage(target,active)}
 function openHistoryMessage(index,target){const ride=history[index];if(!ride)return;if(Date.now()-ride.at>48*60*60*1000){alert('O prazo para mensagens desta entrega terminou.');render();return}messageContext={kind:'history',ride};showMessage(target,ride)}
@@ -776,7 +743,7 @@ function showMessage(target,ride){messageTarget=target;$('#messageTitle').textCo
 function sendMessage(){const v=$('#messageText').value.trim();if(!v)return;const ride=messageContext?.ride;if(!ride)return;if(messageContext.kind==='history'&&Date.now()-ride.at>48*60*60*1000){alert('O prazo para mensagens desta entrega terminou.');$('#messageModal').classList.add('hidden');return}messages.push({target:messageTarget,text:v,store:ride.store,rideAt:ride.at||null,at:Date.now()});$('#messageLog').innerHTML=messages.map(m=>`<div style="padding:7px 0;border-bottom:1px solid #e8eaf0"><b>${m.target==='establishment'?'Para estabelecimento':'Para cliente'}:</b> ${esc(m.text)}</div>`).join('');$('#messageModal').classList.add('hidden');}
 $('#onlineBtn').onclick=()=>{online=!online;if(online&&!calls.length)calls=sampleCalls();if(!online)calls=[];render()};
 $('#linkBtn').onclick=()=>$('#linkModal').classList.remove('hidden');$('#cancelLink').onclick=()=>$('#linkModal').classList.add('hidden');$('#submitLink').onclick=()=>{const n=$('#estName').value.trim();if(!n){alert('Informe o estabelecimento.');return}$('#linkState').textContent='Solicitação preparada para: '+n+'. A aprovação será feita pelo estabelecimento quando a integração estiver conectada.';$('#linkModal').classList.add('hidden')};
-if($('#sendBtn'))$('#sendBtn').onclick=()=>{const v=$('#messageInput').value.trim();if(!v)return;$('#messageLog').innerHTML+=`<div style="padding:7px 0">${esc(v)}</div>`;$('#messageInput').value=''};
+$('#sendBtn').onclick=()=>{const v=$('#messageInput').value.trim();if(!v)return;$('#messageLog').innerHTML+=`<div style="padding:7px 0">${esc(v)}</div>`;$('#messageInput').value=''};
 $('#cancelMessage').onclick=()=>$('#messageModal').classList.add('hidden');$('#sendMessage').onclick=sendMessage;
 render();
 restoreAppearance();initPhotoEditorDrag();
@@ -798,24 +765,58 @@ try{window.mfDriver=JSON.parse(localStorage.getItem('mf-driver')||'null')}catch(
 (()=>{const rpc=async(f,a)=>{const{data,error}=await db.rpc(f,a);if(error){if(error.code==='PGRST202')error.message='Falta instalar o banco: rode ManausFood_instalar.sql no Supabase.';throw error}return data};let pos=null,watch=null,rejected=new Set(),busy=false;
 window.mfDriverLogout=()=>{if(!confirm('Deseja sair da sua conta?'))return;if(mfDriver?.token)rpc('mf_driver_set_presence',{p_key:mfDriver.token,p_online:false,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null}).catch(e=>console.warn('Não foi possível registrar saída:',e.message));online=false;localStorage.removeItem('mf-online');localStorage.removeItem('mf-driver');window.mfDriver=null;if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}calls=[];active=null;next=null;document.body.classList.remove('mf-authenticated');document.getElementById('mfLoginTab')?.click();document.getElementById('mfAuthForm')?.reset();const preview=document.getElementById('mfAuthPhotoPreview');if(preview){preview.style.backgroundImage='';preview.textContent='Adicionar foto'}const status=document.getElementById('mfAuthStatus');if(status)status.textContent='Você saiu da conta. Entre ou crie um cadastro para continuar.';window.scrollTo(0,0)};
 const km=(a,b,c,d)=>{const R=Math.PI/180;return 12742*Math.asin(Math.sqrt(Math.sin((c-a)*R/2)**2+Math.cos(a*R)*Math.cos(c*R)*Math.sin((d-b)*R/2)**2))};
-const ride=r=>{const k=pos&&r.lat!=null?Math.round(km(pos.latitude,pos.longitude,r.lat,r.lng)*10)/10:0,ck=r.lat!=null&&r.dlat!=null&&r.dlng!=null?Math.round(km(+r.lat,+r.lng,+r.dlat,+r.dlng)*10)/10:0;return{semGps:!pos,semDestino:r.dlat==null,id:r.order_id,store:r.store,client:r.client||'Cliente',storeAddress:r.store_addr,storeLat:r.lat,storeLng:r.lng,destinationLat:r.dlat,destinationLng:r.dlng,destinationAddress:r.dest,pay:Number(r.pay),storeKm:k,clientKm:ck,totalKm:Math.round((k+ck)*10)/10,prep:r.ready_at?'Pronto para retirar':'Pedido recebido pela loja',eta:r.ready_at?Math.max(1,Math.round((new Date(r.ready_at)-Date.now())/60000)):null,stage:{accepted:'accepted',arrived:'at_store',route:'on_route'}[r.status]||'accepted'}};
+const ride=r=>{const k=pos?Math.round(km(pos.latitude,pos.longitude,r.lat,r.lng)*10)/10:0;return{id:r.order_id,store:r.store,client:r.client||'Cliente',storeAddress:r.store_addr,storeLat:r.lat,storeLng:r.lng,destinationLat:r.dlat,destinationLng:r.dlng,destinationAddress:r.dest,pay:Number(r.pay),storeKm:k,clientKm:0,totalKm:k,prep:r.ready_at?'Pronto para retirar':'Pedido recebido pela loja',eta:r.ready_at?Math.max(1,Math.round((new Date(r.ready_at)-Date.now())/60000)):null,stage:{accepted:'accepted',arrived:'at_store',route:'on_route'}[r.status]||'accepted'}};
 async function sync(){if(busy||!mfDriver)return;busy=true;try{const mine=(await rpc('mf_rides_for',{p_role:'driver',p_key:mfDriver.token})).reverse().map(ride);
- window.__mfMine=mine;const sel=mine.find(x=>x.id===window.mfSel)||mine.find(x=>x.id===active?.id)||mine[0];active=sel?{...active?.id===sel.id?active:{},...sel}:(active?.returnRequired?active:null);next=mine.find(x=>x.id!==sel?.id)||null;
- try{const rows=await rpc('mf_driver_history',{p_key:mfDriver.token});history=(Array.isArray(rows)?rows:[]).map(r=>{const kmValue=Number(r.route_m)>0?Math.round(r.route_m/10)/100:0;const at=new Date(r.done_at||r.created_at||0).getTime();return{id:r.order_id,store:r.store||'Estabelecimento',client:r.client||'Cliente',pay:Number(r.pay||0),at,createdAt:r.created_at,clientKm:kmValue,totalKm:kmValue,cancelled:r.status==='cancelled',status:r.status,reason:r.return_reason||'',returnRequired:!!r.return_requested_at,returnStatus:r.return_status||'not_required',returnNote:r.return_note||''}});const done=history.filter(h=>!h.cancelled);window.__mfServerMetrics={usefulKm:done.reduce((a,h)=>a+Number(h.clientKm||0),0),earnings:done.filter(h=>h.clientKm>0).reduce((a,h)=>a+Number(h.pay||0),0),rides:done.length};}catch(historyError){console.warn('Histórico remoto:',historyError.message)}
- const before=new Set(calls.map(c=>c.id));if(online)await rpc('mf_driver_beat',{p_key:mfDriver.token,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null});calls=(await rpc('mf_open_rides',{p_key:mfDriver.token})).filter(r=>online&&!rejected.has(r.order_id)).map(ride);if(calls.some(c=>!before.has(c.id))){mfToast?.('🛵 Nova entrega disponível. Toque para ver',()=>window.mfwLista?.(true));if(document.hidden||!document.hasFocus())window.mfAndroidNotify?.('🛵 Nova entrega disponível','Abra o ManausFood para aceitar o chamado.',Date.now()%2147483000)}render()}catch(e){console.warn(e.message)}finally{busy=false}}
+ active=mine[0]?{...active?.id===mine[0].id?active:{},...mine[0]}:(active?.returnRequired?active:null);next=mine[1]||null;
+ const before=new Set(calls.map(c=>c.id));if(online)await rpc('mf_driver_beat',{p_key:mfDriver.token,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null});calls=(await rpc('mf_open_rides',{p_key:mfDriver.token})).filter(r=>online&&!rejected.has(r.order_id)).map(ride);if(calls.some(c=>!before.has(c.id))){mfToast?.('🛵 Nova entrega disponível. Toque para ver',()=>$('#calls').scrollIntoView())}render()}catch(e){console.warn(e.message)}finally{busy=false}}
 let ac=null;const beep=()=>{if(!ac)return;const o=ac.createOscillator();o.connect(ac.destination);o.frequency.value=880;o.start();o.stop(ac.currentTime+.6)};
-const step=async(id,s,extra={})=>{const vai=()=>rpc('mf_ride_step',{p_key:mfDriver.token,p_order:String(id),p_step:s,...extra});
- try{try{await vai()}catch(e){if(!/statement timeout/i.test(e.message))throw e;await new Promise(r=>setTimeout(r,4000));await vai()}return true}
- catch(e){alert(/statement timeout/i.test(e.message)?'O banco demorou demais e a entrega NÃO foi registrada. Espere um minuto e toque de novo.':e.message);return false}};
+const step=async(id,s,extra={})=>{try{await rpc('mf_ride_step',{p_key:mfDriver.token,p_order:String(id),p_step:s,...extra});return true}catch(e){alert(e.message);return false}};
 async function login(){const phone=prompt('Seu telefone (com DDD):');if(!phone)return false;const pin=prompt('Senha (mínimo 6 dígitos). No primeiro acesso, crie uma:');if(!pin)return false;const name=prompt('Seu nome (usado no primeiro acesso):')||'';
  try{mfDriver=await rpc('mf_driver_login',{p_name:name,p_phone:phone.replace(/\D/g,''),p_pin:pin});localStorage.setItem('mf-driver',JSON.stringify(mfDriver));if(!localStorage.getItem('mf-profile-complete-'+mfDriver.token)){setTimeout(()=>window.openDriverProfile?.(),250)}return true}catch(e){alert(e.message);return false}}
-const gps=()=>{if(watch===null)watch=navigator.geolocation.watchPosition(p=>{pos=p.coords;if(active?.stage==='accepted'&&km(pos.latitude,pos.longitude,active.storeLat,active.storeLng)<=.15)arrivedAtStore(true)},()=>{},{enableHighAccuracy:true})};
-$('#onlineBtn').onclick=async()=>{if(!mfDriver&&!await login())return;const nextOnline=!online;try{if(nextOnline){online=true;ac=ac||new AudioContext();localStorage.setItem('mf-online','1');gps();await rpc('mf_driver_beat',{p_key:mfDriver.token,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null})}else{await rpc('mf_driver_set_presence',{p_key:mfDriver.token,p_online:false,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null});online=false;localStorage.removeItem('mf-online')}calls=[];render();sync()}catch(e){online=!nextOnline;localStorage.setItem('mf-online',online?'1':'');render();alert('Não foi possível atualizar sua disponibilidade: '+e.message)}};
+const ROUTE_KM_KEY='mf_driver_route_km_v1';
+const readRouteKm=()=>{try{return JSON.parse(localStorage.getItem(ROUTE_KM_KEY)||'{}')}catch{return {}}};
+const writeRouteKm=o=>{try{localStorage.setItem(ROUTE_KM_KEY,JSON.stringify(o))}catch(e){console.warn('Odômetro não pôde ser persistido.',e)}};
+const gps=()=>{if(watch===null)watch=navigator.geolocation.watchPosition(p=>{
+ pos=p.coords;
+ if(active?.stage==='on_route'&&Number(p.coords.accuracy||0)<60){
+  const routes=readRouteKm(),id=String(active.id),entry=routes[id]||{km:0,lastLat:null,lastLng:null};
+  if(entry.lastLat!=null&&entry.lastLng!=null){
+   const delta=km(entry.lastLat,entry.lastLng,p.coords.latitude,p.coords.longitude);
+   if(delta>0.003&&delta<0.45)entry.km=Number(entry.km||0)+delta;
+  }
+  entry.lastLat=p.coords.latitude;entry.lastLng=p.coords.longitude;routes[id]=entry;writeRouteKm(routes);
+  active.clientKm=Number(entry.km||0);
+  active.totalKm=Number(active.storeKm||0)+active.clientKm;
+  render();
+ }
+ if(active?.stage==='accepted'&&km(pos.latitude,pos.longitude,active.storeLat,active.storeLng)<=.15)arrivedAtStore(true);
+},()=>{},{enableHighAccuracy:true,maximumAge:2500,timeout:15000})};
+let presenceBusy=false;
+$('#onlineBtn').onclick=async()=>{
+ if(presenceBusy)return;
+ if(!mfDriver&&!await login())return;
+ const nextOnline=!online;
+ presenceBusy=true;
+ online=nextOnline;
+ if(nextOnline){localStorage.setItem('mf-online','1');try{ac=ac||new AudioContext();ac.resume?.()}catch{}gps()}
+ else{localStorage.removeItem('mf-online');calls=[]}
+ render();
+ const btn=$('#onlineBtn');if(btn)btn.style.opacity='.72';
+ try{
+  if(nextOnline)await rpc('mf_driver_beat',{p_key:mfDriver.token,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null});
+  else await rpc('mf_driver_set_presence',{p_key:mfDriver.token,p_online:false,p_lat:pos?.latitude??null,p_lng:pos?.longitude??null});
+  if(nextOnline)sync();
+ }catch(e){
+  online=!nextOnline;
+  if(online)localStorage.setItem('mf-online','1');else localStorage.removeItem('mf-online');
+  render();
+  alert('Não foi possível atualizar sua disponibilidade no servidor: '+e.message);
+ }finally{presenceBusy=false;if(btn)btn.style.opacity=''}
+};
 const rideActionLocks=window.__mfRideActionLocks||(window.__mfRideActionLocks=new Set());
 acceptCall=async id=>{
  const orderId=String(id);
  if(!mfDriver?.token){alert('Entre novamente para aceitar uma entrega.');return}
- window.mfwLista?.(false);
  if(rideActionLocks.has('accept:'+orderId))return;
  rideActionLocks.add('accept:'+orderId);
  const buttons=[...document.querySelectorAll('#calls button')];
@@ -886,7 +887,7 @@ openDriverProfile=async()=>{
    $('#driverFullName').value=p.name||mfDriver.name||'';
    $('#driverPhone').value=p.phone||'';
    $('#driverVehicle').value=p.vehicle_type||'';
-   {const v=String(p.vehicle_model||'').split(' · '),cor=[...$('#driverVehicleColor').options].some(o=>o.value&&o.value===v.at(-1))?v.pop():'';$('#driverVehicleModel').value=v.join(' · ');$('#driverVehicleColor').value=cor;}
+   $('#driverVehicleModel').value=p.vehicle_model||'';
    $('#driverPlate').value=p.vehicle_plate||'';
    photoData=p.photo_data||null;
    $('#driverPhotoPreview').style.backgroundImage=photoData?`url("${photoData}")`:'none';
@@ -915,7 +916,7 @@ openDriverProfile=async()=>{
   if(!vehicle){alert('Selecione o tipo de veículo.');return}
   const b=$('#saveDriverProfile');b.disabled=true;b.textContent='Salvando...';
   try{
-   const p=await rpc('mf_driver_profile',{p_key:mfDriver.token,p_name:name,p_phone:phone,p_vehicle_type:vehicle,p_vehicle_model:[$('#driverVehicleModel').value.trim(),$('#driverVehicleColor').value].filter(Boolean).join(' · '),p_vehicle_plate:$('#driverPlate').value.trim().toUpperCase(),p_photo_data:photoData});
+   const p=await rpc('mf_driver_profile',{p_key:mfDriver.token,p_name:name,p_phone:phone,p_vehicle_type:vehicle,p_vehicle_model:$('#driverVehicleModel').value.trim(),p_vehicle_plate:$('#driverPlate').value.trim().toUpperCase(),p_photo_data:photoData});
    mfDriver.name=p.name;localStorage.setItem('mf-driver',JSON.stringify(mfDriver));localStorage.setItem('mf-profile-complete-'+mfDriver.token,'1');
    closeDriverProfile();alert('Cadastro atualizado.');
   }catch(e){alert('Erro ao salvar: '+e.message)}
@@ -944,41 +945,21 @@ const channels=r=>{if(!r.driver)return[];const after=['arrived','route','done'].
  if(ROLE!=='store'&&after)list.push(['dc',ROLE==='driver'?'Mensagem ao cliente':'Mensagem ao entregador']);return list};
 const state={open:'Aguardando entregador',accepted:'Entregador a caminho da loja',arrived:'Entregador na loja',route:'Saiu para entrega',done:'Entregue',cancelled:'Cancelada'};
 function list(){if(P.hidden||chat)return;const free=ROLE==='store'?orders.filter(o=>!['cancelado','entregue'].includes(o.etapa)&&!rides.some(r=>r.order_id===String(o.id))):[];
- P.innerHTML='<button data-x>Fechar</button>'+rides.filter(mfAtiva).map(r=>`<article><b>#${E(r.numero)} · ${E(r.store)}</b><div>${state[r.status]}${r.driver?' · '+E(r.driver):''}</div>${channels(r).map(([c,t])=>`<button data-c="${c}" data-o="${E(r.order_id)}">${t}${unread(r,c)?' ●':''}</button>`).join('')}</article>`).join('')+free.map(o=>`<article><b>Pedido #${E(o.numero||o.order_number)}</b><br><button data-call="${E(o.id)}">Chamar entregador</button></article>`).join('')+(rides.length||free.length?'':'<p>Nenhuma entrega no momento.</p>')}
+ P.innerHTML='<button data-x>Fechar</button>'+rides.map(r=>`<article><b>#${E(r.numero)} · ${E(r.store)}</b><div>${state[r.status]}${r.driver?' · '+E(r.driver):''}</div>${channels(r).map(([c,t])=>`<button data-c="${c}" data-o="${E(r.order_id)}">${t}${unread(r,c)?' ●':''}</button>`).join('')}</article>`).join('')+free.map(o=>`<article><b>Pedido #${E(o.numero||o.order_number)}</b><br><button data-call="${E(o.id)}">Chamar entregador</button></article>`).join('')+(rides.length||free.length?'':'<p>Nenhuma entrega no momento.</p>')}
 function call(id){const o=orders.find(x=>String(x.id)===id),dest=prompt('Endereço de entrega do cliente:',o.address||o.endereco||o.delivery_address||'');if(!dest)return;
  const pay=Number(String(prompt('Valor pago ao entregador (R$):','5')||'').replace(',','.'));if(!(pay>0))return;
  if(!confirm('Você está na loja agora? O GPS deste aparelho será o ponto de retirada.'))return;
  navigator.geolocation.getCurrentPosition(async p=>{try{await rpc('mf_call_driver',{p_token:key(),p_order:id,p_info:{numero:String(o.numero||o.order_number||id),store:partner.name||partner.nome||'Loja',client:o.cliente||o.customer_name||'Cliente',store_addr:partner.address||partner.endereco||'',dest,pay,lat:p.coords.latitude,lng:p.coords.longitude}});await tick()}catch(e){alert(e.message)}},()=>alert('Ative o GPS para chamar o entregador.'),{enableHighAccuracy:true,timeout:15000})}
 async function load(text){const c=chat;if(!c)return;const m=await rpc('mf_ride_chat',{p_role:ROLE,p_key:key(),p_order:c.o,p_channel:c.c,p_body:text||null});if(chat!==c)return;
- const L=$q('#mfRL'),sig=JSON.stringify(m);if(L.dataset.s!==sig){L.dataset.s=sig;const quem=P.querySelector('b')?.textContent.replace(' ●','')||'Outra pessoa';L.innerHTML=m.map(x=>`<p class="${x.me?'me':''}" data-de="${x.me?'Você':E(quem)}">${E(x.body)}</p>`).join('')||'<small>Nenhuma mensagem ainda.</small>';L.scrollTop=L.scrollHeight}
+ const L=$q('#mfRL'),sig=JSON.stringify(m);if(L.dataset.s!==sig){L.dataset.s=sig;L.innerHTML=m.map(x=>`<p class="${x.me?'me':''}">${E(x.body)}</p>`).join('')||'<small>Nenhuma mensagem ainda.</small>';L.scrollTop=L.scrollHeight}
  const r=rides.find(x=>x.order_id===c.o);if(r?.[c.c])localStorage.setItem(seenKey(r,c.c),r[c.c])}
-window.mfOpenChat=(o,c,t)=>{chat={o:String(o),c};P.dataset.c=c;P.hidden=false;P.innerHTML=`<button data-back>Voltar</button> <b>${E(t||'Conversa')}</b><div id="mfRL"></div><input id="mfRI" maxlength="2000" placeholder="Escreva sua mensagem"><button data-send>Enviar</button>`;load().catch(e=>alert(e.message))};
+window.mfOpenChat=(o,c,t)=>{chat={o:String(o),c};P.hidden=false;P.innerHTML=`<button data-back>Voltar</button> <b>${E(t||'Conversa')}</b><div id="mfRL"></div><input id="mfRI" maxlength="2000" placeholder="Escreva sua mensagem"><button data-send>Enviar</button>`;load().catch(e=>alert(e.message))};
 P.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if('x'in b.dataset){P.hidden=true;chat=null}else if('back'in b.dataset){chat=null;list()}else if(b.dataset.c)mfOpenChat(b.dataset.o,b.dataset.c,b.textContent.replace(' ●',''));else if(b.dataset.call)call(b.dataset.call);else if('send'in b.dataset){const i=$q('#mfRI'),t=i.value.trim();if(!t)return;b.disabled=true;try{await load(t);i.value=''}catch(x){alert(x.message)}b.disabled=false}};
 B.onclick=()=>{P.hidden=false;chat=null;list()};
-/* bolinhas das conversas de entregas em andamento: somem quando a entrega termina */
-const mfFim=['done','cancelled','entregue','cancelado'];
-const mfAtiva=r=>{if(mfFim.includes(r.status))return false;const l=ROLE==='customer'?mfOrdersCache:ROLE==='store'?orders:[];const o=l.find(x=>String(x.id)===String(r.order_id));return !o||!mfFim.includes(o.etapa||o.mf_stage)};
-const mfBox=document.createElement('div');mfBox.id='mfBolhas';
-document.body.insertAdjacentHTML('beforeend',`<style>#mfBolhas{display:flex;gap:10px;flex-wrap:wrap;z-index:9000}#mfBolhas:empty{display:none}#mfBolhas.solto{position:fixed;right:12px;bottom:150px;flex-direction:column-reverse}#mfBolhas button{position:relative;width:56px;height:56px;border-radius:50%;border:3px solid #9b83ef;background:#fff;color:#222;font-size:24px;padding:0;margin:0;box-shadow:0 4px 16px #0004}#mfBolhas button small{position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);font-size:9px;background:#222;color:#fff;border-radius:8px;padding:1px 5px;white-space:nowrap}#mfBolhas button i{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:#e11d48;color:#fff;font:800 11px/20px sans-serif}</style>`);
-function mfPosiciona(){const ref=document.getElementById('mfHelpStoreList')||document.getElementById('mfHelpDriverList'),rc=ref?.getBoundingClientRect();let fixo=false;for(let e=ref;e&&e!==document.body;e=e.parentElement)if(getComputedStyle(e).position==='fixed')fixo=true;
- if(ref&&!fixo&&rc.width){mfBox.className='';mfBox.style.bottom='';if(ref.nextSibling!==mfBox)ref.after(mfBox)}else{mfBox.className='solto';if(mfBox.parentElement!==document.body)document.body.append(mfBox);mfBox.style.bottom=ref&&fixo&&rc.height?(innerHeight-rc.top+10)+'px':''}}
-let mfVendo=false;const mfCache={};
-async function mfBolhas(){if(mfVendo)return;mfVendo=true;try{const novas=[];if(logged())for(const r of rides.filter(mfAtiva)){if(!r.driver)continue;for(const[c]of channels(r)){
-   const k=r.order_id+c,ant=mfCache[k],ver=chat&&!P.hidden&&chat.o===String(r.order_id)&&chat.c===c;
-   if(!ant||ant.carimbo!==r[c]||ver||Date.now()-ant.t>30000)mfCache[k]={carimbo:r[c],t:Date.now(),m:await rpc('mf_ride_chat',{p_role:ROLE,p_key:key(),p_order:String(r.order_id),p_channel:c,p_body:null})};
-   const m=mfSoDestaEntrega(mfCache[k].m,r.order_id),deles=m.filter(x=>!x.me);if(!deles.length)continue;
-   const chave=`mf-rb-${ROLE}-${r.order_id}-${c}`,aberta=chat&&!P.hidden&&chat.o===String(r.order_id)&&chat.c===c;let visto=0;try{if(aberta)localStorage.setItem(chave,deles.length);visto=Number(localStorage.getItem(chave)||0)}catch(e){}
-   const quem=ROLE==='driver'?(c==='dc'?'Cliente':'Loja'):(ROLE==='store'?'Entregador':'Motoboy');novas.push({r,c,quem,chave,total:deles.length,n:Math.max(0,deles.length-visto)})}}
-  mfBox.innerHTML=novas.map((x,i)=>`<button type="button" data-i="${i}" title="Pedido #${E(x.r.numero||'')}" aria-label="Conversa com ${x.quem}">${ROLE==='driver'?(x.c==='dc'?'👤':'🏪'):'🛵'}${x.n?`<i>${x.n}</i>`:''}<small>${x.quem}${x.r.numero?' #'+E(x.r.numero):''}</small></button>`).join('');
-  mfBox.querySelectorAll('button').forEach(b=>b.onclick=()=>{const x=novas[b.dataset.i];try{localStorage.setItem(x.chave,x.total)}catch(e){}b.querySelector('i')?.remove();window.mfOpenChat(String(x.r.order_id),x.c,'Conversa com '+x.quem.toLowerCase())});mfPosiciona();
-  if(chat&&!rides.filter(mfAtiva).some(r=>String(r.order_id)===chat.o)){chat=null;P.hidden=true}
- }catch(e){console.warn('Bolinhas:',e.message)}finally{mfVendo=false}}
-setInterval(mfBolhas,5000);setTimeout(mfBolhas,1500);
-function mfSoDestaEntrega(lista,pedido){return lista||[]}
 let busy=false,again=false;async function tick(){if(busy){again=true;return}busy=true;try{const on=logged();B.hidden=!on;if(!on){P.hidden=true;chat=null;return}
  rides=await rpc('mf_rides_for',{p_role:ROLE,p_key:key()});
  if(ROLE==='store'){orders=await rpc('mf_partner_orders',{p_token:key()})||[];for(const o of orders)if(o.etapa==='cancelado'&&rides.some(r=>r.order_id===String(o.id)&&!['cancelled','done'].includes(r.status)))await rpc('mf_ride_close',{p_token:key(),p_order:String(o.id)})}
- for(const r of rides.filter(mfAtiva))for(const[c,label]of channels(r))if(unread(r,c)&&!told.has(r.order_id+c+r[c])){told.add(r.order_id+c+r[c]);if(chat?.o!==r.order_id||chat?.c!==c)mfToast(`💬 Nova mensagem · Pedido #${r.numero}. Toque para abrir`,()=>mfOpenChat(r.order_id,c,label))}
+ for(const r of rides)for(const[c,label]of channels(r))if(unread(r,c)&&!told.has(r.order_id+c+r[c])){told.add(r.order_id+c+r[c]);if(chat?.o!==r.order_id||chat?.c!==c)mfToast(`💬 Nova mensagem · Pedido #${r.numero}. Toque para abrir`,()=>mfOpenChat(r.order_id,c,label))}
  B.classList.toggle('new',rides.some(r=>channels(r).some(([c])=>unread(r,c))));if(chat)await load();else list()}catch(e){console.warn('Entregas:',e.message)}finally{busy=false;if(again){again=false;tick()}}}
 setInterval(tick,5000);tick()})();
 </script>
@@ -990,15 +971,12 @@ if(window.MF_ROLE==='driver'){const inp=$q('#estName'),state=$q('#linkState');le
  inp.setAttribute('autocomplete','off');inp.insertAdjacentHTML('afterend','<div id="mfSug"></div>');const sug=$q('#mfSug');
  const show=async(op='list',store=null,note=null)=>{if(!mfDriver)return;const l=await rpc('mf_driver_links_op',{p_key:mfDriver.token,p_store:store,p_op:op,p_note:note});
   state.innerHTML=l.map(x=>`<div style="padding:6px 0"><b>${E(x.name)}</b> · ${x.status==='approved'?'Vínculo aprovado':'Aguardando a loja aceitar'}<br>${btn('leave',x.id,x.status==='approved'?'Sair do vínculo':'Cancelar pedido')}</div>`).join('')};
- const distanceMeters=(a,b)=>{const R=Math.PI/180,dLat=(b.lat-a.lat)*R,dLng=(b.lng-a.lng)*R,x=Math.sin(dLat/2)**2+Math.cos(a.lat*R)*Math.cos(b.lat*R)*Math.sin(dLng/2)**2;return 6371000*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))};
- const storeLocation=async id=>{const v=await rpc('mf_delivery',{p_est:String(id)});const lat=Number(v?.lat),lng=Number(v?.lng);return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat,lng}:null};
- const validateSecondLink=async storeId=>{const links=await rpc('mf_driver_links_op',{p_key:mfDriver.token,p_store:null,p_op:'list',p_note:null});const approved=(Array.isArray(links)?links:[]).filter(x=>x.status==='approved');if(!approved.length)return true;if(approved.some(x=>String(x.id)===String(storeId))){alert('Você já possui vínculo com esse estabelecimento.');return false;}const base=await storeLocation(approved[0].id),target=await storeLocation(storeId);if(!base||!target){alert('Não foi possível confirmar a localização dos dois estabelecimentos. Peça para as lojas cadastrarem a localização no mapa antes de solicitar o segundo vínculo.');return false;}const meters=distanceMeters(base,target);if(meters>1000){alert(`Solicitação bloqueada: o novo estabelecimento fica a ${(meters/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})} km do estabelecimento ao qual você já está vinculado. O limite é de 1 km. Para mudar para uma loja mais distante, primeiro saia do vínculo atual.`);return false;}return true;};
  const search=async()=>{chosen=null;const q=inp.value.trim(),n=++seq;if(!q){sug.innerHTML='';return}
   try{const l=await rpc('mf_store_search',{p_q:q});if(n===seq)sug.innerHTML=l.map(x=>btn('pick',x.id,E(x.name))).join('')||'<small>Nenhum estabelecimento com esse nome.</small>'}catch(e){sug.textContent=e.message}};
  inp.oninput=search;
  sug.onclick=e=>{const b=e.target.closest('[data-pick]');if(!b)return;chosen=b.dataset.pick;inp.value=b.textContent;sug.innerHTML='<small>Selecionado. Agora envie a solicitação.</small>'};
  $q('#linkBtn').onclick=async()=>{if(!mfDriver&&!await mfLogin())return;$q('#linkModal').classList.remove('hidden');inp.focus()};
- $q('#submitLink').onclick=async()=>{if(!chosen){alert('Toque em um estabelecimento da lista.');return}const b=$q('#submitLink');b.disabled=true;try{if(!await validateSecondLink(chosen))return;await show('ask',chosen,$q('#linkNote').value);$q('#linkModal').classList.add('hidden');inp.value='';sug.innerHTML='';chosen=null}catch(e){alert(e.message)}finally{b.disabled=false}};
+ $q('#submitLink').onclick=async()=>{if(!chosen){alert('Toque em um estabelecimento da lista.');return}try{await show('ask',chosen,$q('#linkNote').value);$q('#linkModal').classList.add('hidden');inp.value='';sug.innerHTML='';chosen=null}catch(e){alert(e.message)}};
  state.onclick=e=>{const b=e.target.closest('[data-leave]');if(b&&confirm('Confirmar?'))show('leave',b.dataset.leave).catch(x=>alert(x.message))};
  const tick=()=>show().catch(e=>console.warn(e.message));setInterval(tick,10000);tick();
 }else{
@@ -1020,7 +998,7 @@ if(window.MF_ROLE==='driver'){const inp=$q('#estName'),state=$q('#linkState');le
  $('#mfLoginTab').onclick=()=>setMode('login');$('#mfRegisterTab').onclick=()=>setMode('register');
  $('#mfAuthPhoto').onchange=e=>{const f=e.target.files?.[0];if(!f)return;if(!f.type.startsWith('image/')){alert('Escolha uma imagem.');return}const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,640/Math.max(im.width,im.height));c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);photo=c.toDataURL('image/jpeg',.76);$('#mfAuthPhotoPreview').style.backgroundImage=`url("${photo}")`;$('#mfAuthPhotoPreview').textContent='';URL.revokeObjectURL(u)};im.onerror=()=>{URL.revokeObjectURL(u);alert('Não foi possível abrir a foto')};im.src=u};
  $('#mfAuthForm').onsubmit=async e=>{e.preventDefault();const b=$('#mfAuthSubmit'),phone=$('#mfAuthPhone').value.replace(/\D/g,''),pin=$('#mfAuthPin').value,name=$('#mfAuthName').value.trim();if(phone.length<10){$('#mfAuthStatus').textContent='Informe um telefone com DDD.';return}if(pin.length<6){$('#mfAuthStatus').textContent='A senha precisa ter pelo menos 6 caracteres.';return}if(mode==='register'){if(name.length<3){$('#mfAuthStatus').textContent='Informe seu nome completo.';return}if(pin!==$('#mfAuthConfirm').value){$('#mfAuthStatus').textContent='As senhas não conferem.';return}if(!$('#mfAuthVehicle').value){$('#mfAuthStatus').textContent='Selecione seu tipo de veículo.';return}}
- b.disabled=true;b.textContent=mode==='register'?'Criando cadastro...':'Entrando...';$('#mfAuthStatus').textContent='';try{const{data,error}=await db.rpc('mf_driver_login',{p_name:mode==='register'?name:'',p_phone:phone,p_pin:pin});if(error)throw error;window.mfDriver=data;localStorage.setItem('mf-driver',JSON.stringify(data));if(mode==='register'){const{data:p,error:pe}=await db.rpc('mf_driver_profile',{p_key:data.token,p_name:name,p_phone:phone,p_vehicle_type:$('#mfAuthVehicle').value,p_vehicle_model:[$('#mfAuthModel').value.trim(),$('#mfAuthColor').value].filter(Boolean).join(' · '),p_vehicle_plate:$('#mfAuthPlate').value.trim().toUpperCase(),p_photo_data:photo});if(pe)throw pe;data.name=p?.name||name;localStorage.setItem('mf-driver',JSON.stringify(data));localStorage.setItem('mf-profile-complete-'+data.token,'1');}document.body.classList.add('mf-authenticated');if(mode==='register'){alert('Cadastro salvo. A aprovação administrativa será integrada quando o painel administrativo estiver pronto.');}else{window.openDriverProfile?.()}window.dispatchEvent(new Event('mf-ping'));}catch(err){$('#mfAuthStatus').textContent=err.message||'Não foi possível concluir. Verifique os dados e tente novamente.';localStorage.removeItem('mf-driver');window.mfDriver=null}finally{b.disabled=false;b.textContent=mode==='register'?'Criar cadastro':'Entrar'}};
+ b.disabled=true;b.textContent=mode==='register'?'Criando cadastro...':'Entrando...';$('#mfAuthStatus').textContent='';try{const{data,error}=await db.rpc('mf_driver_login',{p_name:mode==='register'?name:'',p_phone:phone,p_pin:pin});if(error)throw error;window.mfDriver=data;localStorage.setItem('mf-driver',JSON.stringify(data));if(mode==='register'){const{data:p,error:pe}=await db.rpc('mf_driver_profile',{p_key:data.token,p_name:name,p_phone:phone,p_vehicle_type:$('#mfAuthVehicle').value,p_vehicle_model:$('#mfAuthModel').value.trim(),p_vehicle_plate:$('#mfAuthPlate').value.trim().toUpperCase(),p_photo_data:photo});if(pe)throw pe;data.name=p?.name||name;localStorage.setItem('mf-driver',JSON.stringify(data));localStorage.setItem('mf-profile-complete-'+data.token,'1');}document.body.classList.add('mf-authenticated');if(mode==='register'){alert('Cadastro salvo. A aprovação administrativa será integrada quando o painel administrativo estiver pronto.');}else{window.openDriverProfile?.()}window.dispatchEvent(new Event('mf-ping'));}catch(err){$('#mfAuthStatus').textContent=err.message||'Não foi possível concluir. Verifique os dados e tente novamente.';localStorage.removeItem('mf-driver');window.mfDriver=null}finally{b.disabled=false;b.textContent=mode==='register'?'Criar cadastro':'Entrar'}};
  if(window.mfDriver?.token){document.body.classList.add('mf-authenticated')}else{document.body.classList.remove('mf-authenticated');setMode('login')}
 })();
 </script>
@@ -1324,12 +1302,43 @@ if(R==='admin'){
 .wa-g{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.wa-g img{width:100%;aspect-ratio:1;object-fit:cover}
 @media(max-width:600px){#wa{right:8px;left:8px;width:auto;bottom:calc(8px + env(safe-area-inset-bottom))}}
 </style>
+<script type="module">/*mfwa*/
+const db=window.mfGetDb();
+const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),$=i=>document.getElementById(i),key=()=>window.mfDriver?.token;
+const rpc=async(f,a)=>{const{data,error}=await db.rpc(f,a);if(error)throw error;return data};
+const link=async(u,b='manausfood-profiles')=>{if(!u||/^(http|data:)/.test(u))return u||'';const{data}=await db.storage.from(b).createSignedUrl(u,3600);return data?.signedUrl||db.storage.from('manausfood-user-posts').getPublicUrl(u).data.publicUrl};
+const SEL='button[data-did]',MAP=d=>({id:d.did,customer:d.customer,name:d.name}),CHAT=(c,b)=>rpc('mf_direct_chat_actor',{p_role:'driver',p_key:key(),p_conversation:c.id,p_customer:c.customer,p_body:b}),LIST=async()=>key()?(await rpc('mf_direct_inbox_actor',{p_role:'driver',p_key:key()})||[]).map(x=>({id:x.conversation_id,customer:x.customer_id,name:x.customer_name,last:x.last_body})):[],PROF=c=>Promise.resolve({});
+const profiles={};
+const profile=c=>profiles[c.customer||c.id]??=PROF(c).then(async p=>({...p,photo:await link(p?.avatar_url||p?.profile_photo_url||p?.photo_url||p?.profile?.avatar_url)})).catch(()=>({}));
+const av=(n,u)=>`<span class="wa-av" ${u?`style="background-image:url('${h(encodeURI(u))}')"`:''}>${u?'':h((n||'?')[0].toUpperCase())}</span>`;
+function decorate(){document.querySelectorAll(SEL).forEach(async b=>{if(b.dataset.wa)return;b.dataset.wa=1;const c=MAP(b.dataset),last=b.querySelector('small')?.textContent||b.dataset.mfMsgSub||'';b.style.cssText='display:flex;gap:12px;align-items:center;width:100%;padding:11px;border:0;border-bottom:1px solid #e9edef;background:#fff;color:#111b21;text-align:left';b.innerHTML=`${av(c.name)}<span class="wa-tx"><b>${h(c.name)}</b><br><small>${h(last)}</small></span>`;const p=await profile(c);if(p.photo)b.firstElementChild.outerHTML=av(c.name,p.photo)})}
+new MutationObserver(decorate).observe(document.body,{childList:true,subtree:true});decorate();
+let cur,timer,sig;
+const close=()=>{clearInterval(timer);$('wa')?.remove();cur=null};
+async function load(){const c=cur;if(!c||c.view)return;try{const m=await CHAT(c,null)||[];if(cur!==c||c.view||sig===m.length)return;sig=m.length;$('waL').innerHTML=m.map(x=>`<div class="wa-m ${x.me?'me':''}">${h(x.body)}${x.created_at?`<small>${new Date(x.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</small>`:''}</div>`).join('');$('waL').scrollTop=1e9}catch(e){$('waL').textContent=e.message}}
+async function view(){cur.view=true;$('waF').hidden=true;$('waL').textContent='Carregando perfil…';const c=cur,p=await profile(c);if(cur!==c||!c.view)return;
+ const imgs=await Promise.all((p.posts||[]).map(x=>link(x.url||x.image_url||x.media_url||x.photo_url,'manausfood-user-posts')));if(cur!==c||!c.view)return;
+ $('waL').innerHTML=`<div style="text-align:center">${av(c.name,p.photo).replace('class="wa-av"','class="wa-av" data-big')}<h3>${h(c.name)}</h3><p>${h(p.bio||'')}</p><p><b>${h(p.followers_count??0)}</b> seguidores</p></div><div class="wa-g">${imgs.filter(Boolean).map(u=>`<img loading="lazy" src="${h(u)}">`).join('')}</div>`;const a=$('waL').querySelector('[data-big]');a.style.cssText+=';width:110px;height:110px;margin:auto';$('waL').scrollTop=0}
+async function open(d){close();cur={...d};sig=-1;
+ document.body.insertAdjacentHTML('beforeend',`<div id="wa"><div id="waH"><button id="waB" aria-label="Voltar">‹</button><div id="waWho">${av(cur.name)}<b>${h(cur.name)}</b></div><button id="waX" aria-label="Fechar">✕</button></div><div id="waL"></div><form id="waF"><input id="waI" placeholder="Mensagem" autocomplete="off" maxlength="2000"><button aria-label="Enviar">➤</button></form></div>`);
+ $('waX').onclick=close;$('waB').onclick=()=>{if(cur.view){cur.view=false;sig=-1;$('waF').hidden=false;load()}else close()};$('waWho').onclick=view;
+ $('waF').onsubmit=async e=>{e.preventDefault();const i=$('waI'),body=i.value.trim();if(!body)return;i.value='';try{await CHAT(cur,body);await load()}catch(x){i.value=body;alert(x.message)}};
+ load();timer=setInterval(load,4000);const c=cur,p=await profile(c);if(cur===c&&p.photo)$('waWho').firstElementChild.outerHTML=av(c.name,p.photo)}
+addEventListener('click',e=>{const b=e.target.closest?.(SEL);if(b){e.preventDefault();e.stopImmediatePropagation();open(MAP(b.dataset))}},true);
+let ac;const seen=new Map();let primed=false;
+addEventListener('pointerdown',()=>{try{ac??=new AudioContext();ac.resume();if(Notification.permission==='default')Notification.requestPermission()}catch{}},true);
+async function alerta(c){$('waN')?.remove();const b=document.createElement('button');b.id='waN';b.style.cssText='position:fixed;left:10px;right:10px;top:calc(76px + env(safe-area-inset-top));z-index:100003;background:#008069;color:#fff;border:0;border-radius:12px;padding:15px;font:700 15px system-ui;text-align:left';b.textContent=`💬 ${c.name}: ${c.last}`;b.onclick=()=>{b.remove();open(c)};document.body.append(b);setTimeout(()=>b.remove(),8000);
+ try{const o=ac.createOscillator();o.connect(ac.destination);o.start();o.stop(ac.currentTime+.18)}catch{}navigator.vibrate?.(200);
+ try{if(Notification.permission==='granted'){const r=await navigator.serviceWorker?.getRegistration();r?r.showNotification(c.name,{body:c.last}):new Notification(c.name,{body:c.last})}}catch{}}
+async function watch(){try{for(const c of await LIST()){const k=c.role+':'+c.id,old=seen.get(k);seen.set(k,c.last);if(primed&&old!==c.last&&cur?.id!==c.id){const m=await CHAT(c,null);if(m?.length&&!m.at(-1).me)alerta(c)}}primed=true}catch{}}
+watch();setInterval(watch,9000);
+</script>
 <style id="mfw-waze">
 body.mf-authenticated{overflow:hidden}
 body.mf-authenticated>header.top,body.mf-authenticated>.driver-dock,body.mf-authenticated>.bottomnav,body.mf-authenticated>main{display:none!important}
-#mfw{display:none;position:fixed;inset:0;z-index:50;background:transparent}
+#mfw{display:none;position:fixed;inset:0;z-index:50;background:#e8ece6}
 body.mf-authenticated:not(.mfw-dia) #mfw{display:block}
-#mfwMapa{display:none!important}
+#mfwMapa{position:absolute;left:0;top:0;width:100%;border:0}
 #mfwTopo{position:absolute;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:8px;align-items:center;justify-content:space-between}
 #mfwTopo>button{min-height:48px;border:0;border-radius:30px;background:#fff;color:#172033;font-weight:800;padding:0 16px;box-shadow:0 4px 16px #0002}
 #mfwTopo #onlineBtn{width:auto;flex:0 1 auto;margin:0;min-height:48px;border-radius:30px;padding:0 16px;gap:10px;box-shadow:0 4px 16px #0002}
@@ -1353,11 +1362,11 @@ body.mf-authenticated .modalback{z-index:80}
 <script id="mfw-waze-js">
 (()=>{
 const q=id=>document.getElementById(id);
-document.body.insertAdjacentHTML('beforeend',`<div id="mfw">
+document.body.insertAdjacentHTML('beforeend',`<div id="mfw"><iframe id="mfwMapa" title="Mapa do Waze" allow="geolocation"></iframe>
 <div id="mfwTopo"><button type="button" id="mfwAbrir" aria-label="Menu">☰</button><button type="button" id="mfwGanhos">R$ 0,00</button></div>
 <section id="mfwPainel"><div id="mfwPega" role="button" tabindex="0" aria-label="Abrir ou fechar painel"><i></i></div><div id="mfwCorpo"></div></section>
 <div id="mfwFundo"></div><nav id="mfwMenu"></nav></div>`);
-const shell=q('mfw'),painel=q('mfwPainel'),corpo=q('mfwCorpo'),menu=q('mfwMenu');
+const shell=q('mfw'),painel=q('mfwPainel'),corpo=q('mfwCorpo'),menu=q('mfwMenu'),mapa=q('mfwMapa');
 q('mfwTopo').insertBefore(q('onlineBtn'),q('mfwGanhos'));
 ['currentRidePanel','nextRidePanel','callsPanel'].forEach(i=>corpo.append(q(i)));
 const fechar=()=>shell.classList.remove('aberto');
@@ -1365,24 +1374,27 @@ const fechar=()=>shell.classList.remove('aberto');
 menu.append(...document.querySelectorAll('main aside > .panel'));
 q('mfwAbrir').onclick=()=>shell.classList.add('aberto');q('mfwFundo').onclick=fechar;
 q('mfwGanhos').onclick=()=>window.openMyDay?.();
-let aberto=false,arrasto=null,gps=null;
-const baixo=()=>{const p=[...corpo.children].find(e=>e.classList.contains('panel')&&!e.classList.contains('hidden'));if(!shell.classList.contains('tem-corrida'))return 118;return Math.round(Math.max(150,Math.min(innerHeight*.5,(p?p.offsetHeight:100)+45)))};
-const lista=v=>q('callsPanel').classList.toggle('aberto',v);
+let aberto=false,arrasto=null,gps=null,url='';
+const baixo=()=>{const p=[...corpo.children].find(e=>e.classList.contains('panel')&&!e.classList.contains('hidden'));return Math.round(Math.max(150,Math.min(innerHeight*.5,(p?p.offsetHeight:100)+45)))};
 const alto=()=>Math.round(innerHeight*.86);
-function ajustar(){if(arrasto||!shell.offsetParent&&getComputedStyle(shell).display==='none')return;lista(aberto);painel.style.height=(aberto?alto():baixo())+'px'}
-window.mfwLista=v=>{aberto=v;if(v)corpo.scrollTop=0;ajustar()};
+function ajustar(){if(arrasto||!shell.offsetParent&&getComputedStyle(shell).display==='none')return;const h=aberto?alto():baixo();painel.style.height=h+'px';mapa.style.height=(innerHeight-(aberto?baixo():h)+24)+'px'}
+function destino(){
+ const a=typeof active!=='undefined'?active:null;
+ if(a){const c=a.stage==='on_route'&&!a.cancelled,lat=c?a.destinationLat:a.storeLat,lon=c?a.destinationLng:a.storeLng;if(lat!=null&&lon!=null)return[Number(lat),Number(lon)]}
+ return gps||[-3.119,-60.0217];
+}
 function atualizar(){
  if(getComputedStyle(shell).display==='none')return;
+ const[lat,lon]=destino(),novo=`https://embed.waze.com/pt-BR/iframe?zoom=15&lat=${lat}&lon=${lon}&pin=1`;
+ if(novo!==url){url=novo;mapa.src=novo}
  const g=q('todayMoney');if(g)q('mfwGanhos').textContent=g.textContent;
  ajustar();
 }
 const pega=q('mfwPega');
-let arrastou=false;
-for(const el of [pega,q('callsPanel').querySelector('.head')]){el.style.touchAction='none';
- el.onpointerdown=e=>{arrasto={y:e.clientY,h:painel.offsetHeight};el.setPointerCapture(e.pointerId);painel.style.transition='none'};
- el.onpointermove=e=>{if(!arrasto)return;if(arrasto.y-e.clientY>8)lista(true);painel.style.height=Math.max(baixo(),Math.min(alto(),arrasto.h+arrasto.y-e.clientY))+'px'};
- el.onpointerup=el.onpointercancel=e=>{if(!arrasto)return;const d=arrasto.y-e.clientY;arrasto=null;painel.style.transition='';aberto=Math.abs(d)>40?d>0:Math.abs(d)<6?!aberto:aberto;corpo.scrollTop=0;ajustar()};
- el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();window.mfwLista(!aberto)}};}
+pega.onpointerdown=e=>{arrasto={y:e.clientY,h:painel.offsetHeight};pega.setPointerCapture(e.pointerId);painel.style.transition='none';mapa.style.pointerEvents='none'};
+pega.onpointermove=e=>{if(arrasto)painel.style.height=Math.max(baixo(),Math.min(alto(),arrasto.h+arrasto.y-e.clientY))+'px'};
+pega.onpointerup=pega.onpointercancel=e=>{if(!arrasto)return;const d=arrasto.y-e.clientY;arrasto=null;painel.style.transition='';mapa.style.pointerEvents='';aberto=Math.abs(d)>40?d>0:Math.abs(d)<6?!aberto:aberto;ajustar()};
+pega.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){aberto=!aberto;ajustar()}};
 // "Meu dia" é uma página inteira: o mapa sai da frente enquanto ela está aberta.
 const dia=q('myDayPage');if(dia)new MutationObserver(()=>{document.body.classList.toggle('mfw-dia',!dia.classList.contains('hidden'));atualizar()}).observe(dia,{attributes:true,attributeFilter:['class']});
 // Botões flutuantes das outras funções passam para dentro do menu.
@@ -1438,31 +1450,20 @@ setInterval(()=>{recolher();atualizar()},1500);recolher();atualizar();
  document.body.appendChild($('mfHelpDriverCard')); // Aviso fixo sobre o mapa; nunca fica escondido no menu ou na lista de corridas.
  async function rpc(fn,args){const{data,error}=await db.rpc(fn,args);if(error)throw error;return data}
  function modal(open){$('mfHelpDriverModal').classList.toggle('open',!!open)}
-  const fotos=new Map();
-  async function carregarFotos(){
-   let links=null;
-   for(const t of threads){
-    let loja=t.store_id||t.establishment_id;
-    if(!loja){links=links||await rpc('mf_driver_links_op',{p_key:driver(),p_store:null,p_op:'list',p_note:null}).catch(()=>[])||[];loja=links.find(x=>x.name===t.store_name)?.id}
-    if(!loja)continue;
-    if(!fotos.has(String(loja))){try{const r=await rpc('mf_store_profile_identity_public',{p_store_id:String(loja)});let u=(Array.isArray(r)?r[0]:r)?.profile_photo_url||'';if(u&&!/^(https?:|data:)/.test(u))u=db.storage.from('manausfood-profiles').getPublicUrl(u).data.publicUrl;fotos.set(String(loja),u)}catch(_){}}
-    t.foto=fotos.get(String(loja))||'';
-   }
-  }
  function render(){
   const box=$('mfHelpDriverList'),card=$('mfHelpDriverCard');
   const visible=threads.slice(0,2);
   card.classList.toggle('show',visible.length>0);
   box.innerHTML=visible.map(t=>{
-   const id=String(t.id),name=esc(t.store_name||'Estabelecimento vinculado'),logo=t.foto||t.store_logo||t.logo_url||t.image_url||t.image_file||t.logo||t.photo_url||t.avatar_url||t.store_image||'';
+   const id=String(t.id),name=esc(t.store_name||'Estabelecimento vinculado'),logo=t.store_logo||t.logo_url||t.image_url||t.image_file||t.logo||t.photo_url||t.avatar_url||t.store_image||'';
    const signature=String(t.updated_at||'')+'|'+String(t.last_body||'');
    const unread=Number(unreadCounts[id]||0);
    const isNew=unread>0||(t.last_sender==='store'&&seen.get(id)!==signature);
    const avatar=logo?`<img class="mf-help-float-logo" src="${esc(logo)}" alt="${name}" title="${name}">`:`<div class="mf-help-float-logo" title="${name}" style="display:grid;place-items:center;background:#7b61d9;color:white;font-weight:900">${esc((t.store_name||'MF').trim().slice(0,2).toUpperCase())}</div>`;
-   return `<div class="mf-help-float-item ${isNew?'has-new':''}"><button type="button" class="mf-bubble-open" data-thread="${id}" title="${name} · ${unread} mensagem(ns) não lida(s)" aria-label="Abrir conversa com estabelecimento, ${unread} mensagens não lidas" style="position:relative;border:0;background:transparent;padding:0;border-radius:50%;cursor:pointer">${avatar}${unread?`<span class="mf-help-unread-count">${unread>99?'99+':unread}</span>`:''}</button><small style="display:block;max-width:76px;margin:2px auto 0;padding:1px 6px;border-radius:8px;background:#171717;color:#fff;font-size:10px;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${name}</small></div>`;
+   return `<div class="mf-help-float-item ${isNew?'has-new':''}"><button type="button" class="mf-bubble-open" data-thread="${id}" title="${name} · ${unread} mensagem(ns) não lida(s)" aria-label="Abrir conversa com estabelecimento, ${unread} mensagens não lidas" style="position:relative;border:0;background:transparent;padding:0;border-radius:50%;cursor:pointer">${avatar}${unread?`<span class="mf-help-unread-count">${unread>99?'99+':unread}</span>`:''}</button></div>`;
   }).join('');
  }
- async function refresh(){const k=driver();if(!k){threads=[];render();return}try{threads=(await rpc('mf_help_driver_inbox',{p_key:k})||[]).slice(0,2);await carregarFotos();await updateUnread();render();if(active){await loadChat();markRead(active);render()}}catch(e){console.warn('Mensagens de ajuda:',e.message)}}
+ async function refresh(){const k=driver();if(!k){threads=[];render();return}try{threads=(await rpc('mf_help_driver_inbox',{p_key:k})||[]).slice(0,2);await updateUnread();render();if(active){await loadChat();markRead(active);render()}}catch(e){console.warn('Mensagens de ajuda:',e.message)}}
  async function loadChat(){if(!active)return;const rows=await rpc('mf_help_driver_chat',{p_key:driver(),p_thread:active,p_body:null})||[];const sig=JSON.stringify(rows);if(sig===lastSig)return;lastSig=sig;$('mfHelpDriverMsgs').innerHTML=rows.map(m=>`<p class="${m.sender==='driver'?'me':''}"><small><b>${m.sender==='driver'?'Você':'Estabelecimento'}</b> · ${new Date(m.created_at).toLocaleString('pt-BR')}</small><br>${esc(m.body)}</p>`).join('');$('mfHelpDriverMsgs').scrollTop=$('mfHelpDriverMsgs').scrollHeight}
  $('mfHelpDriverList').onclick=e=>{const b=e.target.closest('[data-thread]');if(!b)return;active=b.dataset.thread;markRead(active);render();const t=threads.find(x=>String(x.id)===active);if(t)seen.set(active,String(t.updated_at||'')+'|'+String(t.last_body||''));$('mfHelpDriverTitle').textContent='Conversa · '+(t?.store_name||'Estabelecimento');modal(true);loadChat().catch(x=>console.warn('Não foi possível abrir a conversa:',x.message))};
  $('mfHelpDriverClose').onclick=()=>{modal(false);active=null};$('mfHelpDriverModal').onclick=e=>{if(e.target===$('mfHelpDriverModal'))$('mfHelpDriverClose').click()};
@@ -1471,289 +1472,4 @@ setInterval(()=>{recolher();atualizar()},1500);recolher();atualizar();
  refresh();setInterval(()=>refresh(),7000);document.addEventListener('visibilitychange',()=>refresh());window.addEventListener('mf-ping',refresh);
 })();
 </script>
-<style id="mf-viewport-fit-only">
-/* Ajuste técnico de viewport: não altera layout, ordem, posição ou aparência dos componentes. */
-html{width:100%;min-height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%;}
-body{width:100%;min-height:100vh;min-height:100dvh;overflow-x:hidden;}
-img,video,canvas,svg{max-width:100%;}
-input,select,textarea,button{max-width:100%;}
-.modalback{max-height:100vh;max-height:100dvh;padding-top:max(18px,env(safe-area-inset-top));padding-bottom:max(18px,env(safe-area-inset-bottom));}
-.modal,.photo-editor-modal,.myday-modal{max-height:calc(100vh - 36px);max-height:calc(100dvh - 36px);overflow-y:auto;overscroll-behavior:contain;}
-.bottomnav{padding-bottom:max(8px,env(safe-area-inset-bottom));}
-@supports(height:100dvh){body{min-height:100dvh}}
-</style>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
-<style id="mf-premium">
-:root{--mfo:#ff5a1f;--mfg:linear-gradient(135deg,#ff7a2f,#ff3d2e);--mfn:#111a2e}
-body,button,input,select,textarea{font-family:Sora,system-ui,sans-serif}
-body.mf-authenticated:not(.has-photo){background:radial-gradient(circle at 80% 0,#ff6a2a55,transparent 45%),linear-gradient(165deg,#1b2947,#0b1120 70%)}
-#mfwTopo{gap:clamp(5px,2vw,10px)}
-#mfwTopo>button,#mfwTopo #onlineBtn{border-radius:18px!important;min-height:52px!important;box-shadow:0 10px 30px #0005!important}
-#mfwAbrir{flex:none;min-width:52px;font-size:20px}
-#mfwTopo #onlineText{font-size:clamp(11px,3.2vw,14px)!important}
-#mfwTopo #onlineBtn.online[aria-pressed="true"]{background:linear-gradient(135deg,#10b981,#047857)!important;border-color:#6ee7b7!important}
-#mfwGanhos{background:var(--mfg)!important;color:#fff!important;font-size:clamp(13px,3.8vw,17px);line-height:1.15;white-space:nowrap}
-#mfwGanhos::before{content:"Ganhos hoje";display:block;font-size:9px;font-weight:600;opacity:.9}
-#mfwPainel{border-radius:30px 30px 0 0;box-shadow:0 -18px 50px #0006;border-top:3px solid var(--mfo)}
-#mfwCorpo{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
-#mfwCorpo .head h2{font-size:clamp(16px,4.6vw,20px);letter-spacing:-.4px}
-#mfw .call{border-radius:22px;border:1px solid #8883;background:linear-gradient(160deg,#ff5a1f12,transparent 55%);box-shadow:0 8px 24px #0f172a14;overflow-wrap:anywhere}
-#mfw .call h3{font-size:17px}
-#mfw .call .btn,#mfw .location-actions .btn,.mf-nav-go{min-height:52px;border-radius:16px;font-weight:800;flex:1 1 140px}
-#mfw .btn.primary,.mf-nav-go{background:var(--mfg)!important;color:#fff!important;box-shadow:0 8px 20px #ff4b1f55}
-.mf-nav-go{display:block;width:100%;border:0;margin:0 0 10px;font-size:15px}
-#mfwMenu{border-radius:0 28px 28px 0}#mfw.aberto #mfwMenu{box-shadow:12px 0 40px #0005}
-#mfwMenu::before{content:"ManausFood · Entregador";display:block;background:linear-gradient(135deg,var(--mfn),#2b3a60);color:#fff;border-radius:22px;padding:26px 18px;margin-bottom:12px;font-weight:800;border-bottom:4px solid var(--mfo)}
-#mfwMenu .mfw-item{min-height:56px;border-radius:18px;box-shadow:0 4px 14px #0f172a12}
-.modal{border-radius:28px!important;width:min(520px,100%);box-shadow:0 30px 70px #0007}
-.day-metric{border-radius:22px!important;box-shadow:0 10px 28px #0f172a18}
-.myday-page{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));padding-bottom:max(24px,env(safe-area-inset-bottom))}
-body[data-theme="dark"] #mfwPainel,body[data-theme="dark"] #mfwMenu{background:#0f172a;color:#eef3f8}
-body[data-theme="dark"] #mfwMenu .mfw-item{background:#1c2942;color:#fff}
-#mfNavPick{position:fixed;inset:0;z-index:2000;background:#050914cc;display:none;align-items:flex-end;justify-content:center;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
-#mfNavPick>div{width:min(440px,100%);max-height:100%;overflow:auto;background:#111a2e;color:#fff;border-radius:30px;padding:24px;text-align:center}
-#mfNavPick button{width:100%;min-height:58px;border:0;border-radius:18px;margin-top:10px;font-weight:800;font-size:16px;color:#fff;background:var(--mfg)}
-#mfNavPick button[data-n="waze"]{background:#33ccff;color:#062033}
-#mfNavPick button[data-n=""]{background:transparent;min-height:44px;font-size:13px}
-@media(max-width:360px){#mfwTopo>button{padding:0 10px}#mfwTopo #onlineBtn .switch{display:none}}
-@media(min-width:700px),(orientation:landscape){#mfwPainel{left:12px;right:auto;width:min(440px,55vw)}}
-</style>
-<script id="mf-nav-dia">
-(()=>{
-const KEY='mf_driver_nav',nomes={google:'Google Maps',waze:'Waze'};
-const padrao=()=>{try{return localStorage.getItem(KEY)||''}catch(e){return ''}};
-document.body.insertAdjacentHTML('beforeend','<div id="mfNavPick" role="dialog" aria-modal="true" aria-label="Navegador padrão"><div><h2>Qual navegador você usa?</h2><p>Sua escolha abre as rotas até a loja e até o cliente. Dá para trocar no menu.</p><button data-n="google">Google Maps</button><button data-n="waze">Waze</button><button data-n="">Agora não</button></div></div>');
-const pick=document.getElementById('mfNavPick');let depois=null,item=null;
-const rotulo=()=>{if(item)item.textContent='🧭 Navegador padrão: '+(nomes[padrao()]||'escolher')};
-const escolher=fn=>{depois=fn;pick.style.display='flex'};
-pick.onclick=e=>{const b=e.target.closest('button');if(!b)return;const n=b.dataset.n;pick.style.display='none';if(n){try{localStorage.setItem(KEY,n)}catch(x){}rotulo();depois?.(n)}depois=null};
-const loja=a=>a.storeLat!=null&&a.storeLng!=null?a.storeLat+','+a.storeLng:a.storeAddress||'';
-const casa=a=>a.destinationLat!=null&&a.destinationLng!=null?a.destinationLat+','+a.destinationLng:a.destinationAddress||'';
-const ir=d=>{const n=padrao();n?openNavigation(d,n):escolher(p=>openNavigation(d,p))};
-// Ao aceitar o chamado: rota da posição atual até a loja
-const aceitar=acceptCall;acceptCall=async id=>{await aceitar(id);if(active&&String(active.id)===String(id)&&active.stage==='accepted')ir(loja(active))};
-// Ao retirar o pedido: rota da posição atual até o cliente
-launchExternalNavigation=n=>{if(!active||active.stage!=='at_store')return;const d=casa(active);document.getElementById('navigationChooser')?.classList.add('hidden');active.stage='on_route';render();openNavigation(d,n)};
-const iniciar=startRoute;startRoute=async()=>{await iniciar();const n=padrao();if(n&&active?.stage==='at_store'&&!document.getElementById('navigationChooser').classList.contains('hidden'))launchExternalNavigation(n)};
-// Botão para reabrir a rota
-const go=document.createElement('button');go.type='button';go.className='mf-nav-go';go.hidden=true;
-document.getElementById('activeRide').before(go);
-go.onclick=()=>{if(active)ir(active.stage==='on_route'&&!active.cancelled?casa(active):loja(active))};
-const desenhar=render;render=(...x)=>{const r=desenhar(...x);go.hidden=!active;go.style.display=active?'':'none';if(active)go.textContent='🧭 Navegar até '+(active.stage==='on_route'&&!active.cancelled?'o cliente':'a loja');return r};
-const menu=document.getElementById('mfwMenu');
-if(menu){item=document.createElement('button');item.type='button';item.className='mfw-item';item.onclick=()=>escolher(()=>{});const sair=[...menu.children].find(e=>e.textContent==='Sair da conta');menu.insertBefore(item,sair||null);rotulo()}
-// Ganhos do dia: vira sozinho à meia-noite (o histórico continua salvo)
-const virar=()=>{updateMyDay();const g=document.getElementById('mfwGanhos'),t=document.getElementById('todayMoney');if(g&&t)g.textContent=t.textContent};
-setInterval(virar,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)virar()});
-render();virar();
-})();
-</script>
-<style id="mf-foto-ajuste">
-body.has-photo::before{background-size:cover!important;background-position:var(--user-bg-position)!important;transform:scale(var(--mf-z,1));transform-origin:var(--user-bg-position)}
-#editorScreen{touch-action:none;overflow:hidden;margin:auto}
-.editor-demo-card,.editor-welcome,.editor-app-top{display:none!important}
-#editorPhoto{inset:0!important;width:auto!important;height:auto!important;background-size:cover!important}
-#mfwMenu{display:flex;flex-direction:column;gap:8px}
-#mfwMenu>*,#mfwMenu::before{flex:none}
-#mfwMenu>*{margin:0!important;width:100%}
-#mfwMenu .mfw-item{order:1}#mfwMenu #mfRB,#mfwMenu #mfLB,#mfwMenu #cB{order:2;min-height:56px;border-radius:18px!important}
-#mfwMenu .panel{order:3}#mfwMenu .mfw-sair{order:9;color:#dc2626}
-.settings-actions,.modal .actions{display:flex;flex-wrap:wrap;gap:10px}
-.settings-actions .btn,.modal .actions .btn{flex:1 1 140px;min-height:50px;margin:0}
-#mfw .location-actions,#mfw .call .actions{display:flex;flex-wrap:wrap;gap:8px}
-</style>
-<script id="mf-foto-dados">
-(()=>{
-// Foto: reduzida e guardada no aparelho (IndexedDB + armazenamento local)
-const chaves=['mf_driver_bg','mf_driver_bg_x','mf_driver_bg_y','mf_driver_bg_zoom'];
-const banco=()=>new Promise((ok,no)=>{const r=indexedDB.open('mf-foto',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const guardar=async v=>{const d=await banco(),s=d.transaction('f','readwrite').objectStore('f');v?s.put(v,'bg'):s.delete('bg')};
-const ler=async()=>{const d=await banco();return new Promise(ok=>{const r=d.transaction('f').objectStore('f').get('bg');r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null)})};
-const reduzir=src=>new Promise(ok=>{const i=new Image();i.onload=()=>{const k=Math.min(1,1440/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};i.onerror=()=>ok(src);i.src=src});
-const pos=()=>(100-photoX)+'% '+(100-photoY)+'%';
-applyPhotoSettings=()=>{if(!photoDraft)return;const s=document.body.style;s.setProperty('--user-bg',`url("${photoDraft}")`);s.setProperty('--user-bg-position',pos());s.setProperty('--mf-z',photoZoom/100);document.body.classList.add('has-photo');const p=document.getElementById('bgPreview').style;p.backgroundImage=`url("${photoDraft}")`;p.backgroundPosition=pos();p.backgroundSize='cover'};
-updateEditorTransform=()=>{const e=document.getElementById('editorPhoto').style;e.backgroundPosition=pos();e.transformOrigin=pos();e.transform=`scale(${photoZoom/100})`};
-const abrir=openPhotoEditor;openPhotoEditor=()=>{const t=document.getElementById('editorScreen').style;t.aspectRatio=innerWidth+'/'+innerHeight;t.height='min(52vh,480px)';t.width='auto';t.minHeight='0';abrir()};
-setBackgroundPhoto=input=>{const f=input.files&&input.files[0];if(!f)return;const r=new FileReader();r.onload=async()=>{photoOriginal=photoDraft;photoDraft=await reduzir(r.result);photoX=photoY=50;photoZoom=100;openPhotoEditor()};r.readAsDataURL(f);input.value=''};
-const fechar=closePhotoEditor;closePhotoEditor=ok=>{fechar(ok);if(ok&&photoDraft){guardar(photoDraft).catch(()=>{});photoOriginal=null}};
-const limpar=clearBackground;clearBackground=()=>{if(!confirm('Remover a sua foto?'))return;limpar();guardar(null).catch(()=>{})};
-// "Escolher e enquadrar" abre a foto atual; trocar é uma opção separada
-const entrada=document.getElementById('backgroundPhoto'),botao=document.querySelector('[onclick*="backgroundPhoto"]');
-if(botao){botao.removeAttribute('onclick');botao.textContent='Posicionar minha foto';botao.onclick=()=>{photoDraft?openPhotoEditor():entrada.click()};
- const trocar=document.createElement('button');trocar.type='button';trocar.className='btn secondary';trocar.textContent='Trocar foto';trocar.onclick=()=>entrada.click();botao.after(trocar)}
-navigator.storage?.persist?.();
-(async()=>{try{if(photoDraft){const v=photoDraft.length>900000?await reduzir(photoDraft):photoDraft;photoDraft=v;await guardar(v)}else{const v=await ler();if(v){photoDraft=v;photoX=Number(localStorage.getItem(chaves[1])||50);photoY=Number(localStorage.getItem(chaves[2])||50);photoZoom=Number(localStorage.getItem(chaves[3])||100)}}applyPhotoSettings()}catch(e){console.warn(e)}})();
-// Ganhos: só corridas reais e já finalizadas
-const abertas=['accepted','arrived','route','open','pending','ready'];
-const feitas=todayCompleted;todayCompleted=()=>feitas().filter(r=>['done','completed'].includes(r.status)&&!String(r.id).startsWith('demo')&&r.id!==active?.id&&r.id!==next?.id);
-[...document.querySelectorAll('#mfwMenu .mfw-item')].find(e=>e.textContent==='Sair da conta')?.classList.add('mfw-sair');
-render();updateMyDay();
-})();
-</script>
-<script id="mf-envios">
-(()=>{
-// Histórico: usa o mesmo chat da corrida (envia pelo servidor e mostra as respostas)
-openHistoryMessage=(index,target)=>{const ride=history[index];if(!ride)return;
- if(Date.now()-ride.at>48*60*60*1000){alert('O prazo para mensagens desta entrega terminou.');render();return}
- mfOpenChat(ride.id,target==='customer'?'dc':'sd',target==='customer'?'Mensagem ao cliente':'Mensagem à loja')};
-// Devolução: chama a gerência pelo chat de suporte
-let enviando=false;
-requestHumanSupport=async()=>{
- if(enviando)return;
- const chave=window.mfDriver?.token;if(!chave){alert('Entre novamente para falar com a gerência.');return}
- const r=active||history.find(h=>h.returnRequired||h.returnStatus==='dispute_open');
- const texto='Preciso de atendimento humano sobre uma devolução.'+(r?' Pedido: '+r.id+'. Loja: '+(r.store||'não informada')+'.':'');
- enviando=true;
- try{const {error}=await window.mfGetDb().rpc('mf_chat_user',{p_role:'driver',p_key:chave,p_open:true,p_kind:'message',p_body:texto,p_name:window.mfDriver.name||'Entregador'});
-  if(error)throw error;
-  const s=document.getElementById('humanSupportStatus');if(s)s.textContent='Mensagem enviada à gerência.';
-  document.getElementById('cB')?.click();
- }catch(e){alert('A mensagem não foi enviada à gerência. Tente novamente. '+(e.message||''))}
- finally{enviando=false}
-};
-})();
-</script>
-<style id="mf-totais-css">
-.day-metric:has(#todayDistance),#averageBands{display:none!important}
-#mfTotais{margin:0 0 16px;border:1px solid var(--line);border-radius:14px;padding:0 14px}
-#mfTotais summary{cursor:pointer;font-weight:700;padding:14px 0;font-size:13px}
-#mfTotais div{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
-#mfTotais b{font-size:16px;white-space:nowrap}
-</style>
-<script id="mf-totais">
-(()=>{
-const painel=document.getElementById('profileHistoryPanel');if(!painel)return;
-painel.insertAdjacentHTML('afterend','<details id="mfTotais"><summary>📊 Meus totais na plataforma</summary><div><span>Entregas feitas</span><b id="mfTotQtd"></b></div><div><span>Total ganho</span><b id="mfTotValor"></b></div><div><span>Média por km (percurso real da loja ao cliente)</span><b id="mfTotKm"></b></div></details>');
-const caixa=document.getElementById('mfTotais'),por=id=>document.getElementById(id);
-const atualizar=()=>{const feitas=history.filter(r=>!r.cancelled&&['done','completed'].includes(r.status)),comKm=feitas.filter(r=>Number(r.clientKm)>0),km=comKm.reduce((a,r)=>a+Number(r.clientKm),0);
- por('mfTotQtd').textContent=feitas.length;
- por('mfTotValor').textContent=money(feitas.reduce((a,r)=>a+Number(r.pay||0),0));
- por('mfTotKm').textContent=km?money(comKm.reduce((a,r)=>a+Number(r.pay||0),0)/km)+'/km':'—'};
-caixa.ontoggle=atualizar;setInterval(()=>{if(caixa.open)atualizar()},5000);
-})();
-</script>
-<style id="mf-multi-css">
-#mfwCorpo #callsPanel>.head{cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;width:min(100%,360px);margin:0 auto;padding:13px 16px;border-radius:18px;background:#111820;user-select:none}
-#mfwCorpo #callsPanel>.head h2{margin:0;color:#fff;font-size:17px}
-#mfwCorpo #callsPanel>.head .pill{background:#ffd84d;color:#171717}
-#mfwCorpo #callsPanel.aberto>.head{margin-bottom:12px}
-#callsPanel:not(.aberto)>:not(.head){display:none!important}
-#mfw.tem-corrida #mfwPainel{min-height:50vh}
-#mfwCorpo{display:flex;flex-direction:column}#mfwCorpo>*{flex:none}#mfwCorpo>#callsPanel{order:1}#mfwCorpo>#currentRidePanel{order:2}#mfwCorpo>#nextRidePanel{order:3}
-</style>
-<script id="mf-multi">
-(()=>{
-const painel=document.getElementById('callsPanel'),corpo=painel.parentElement,cab=painel.querySelector('.head');
-corpo.prepend(painel);cab.tabIndex=0;cab.setAttribute('role','button');
-// Várias corridas aceitas: lista e troca da corrida aberta
-const prox=document.getElementById('nextRidePanel');
-const nome={accepted:'indo à loja',at_store:'na loja',on_route:'indo ao cliente'};
-const desenhar=render;render=(...x)=>{const r=desenhar(...x),outras=(window.__mfMine||[]).filter(c=>c.id!==active?.id);
- document.getElementById('mfw')?.classList.toggle('tem-corrida',!!active);
- prox.classList.toggle('hidden',!outras.length);
- if(outras.length){prox.querySelector('h2').textContent='Outras corridas aceitas';prox.querySelector('.pill').textContent=outras.length;
-  document.getElementById('nextRide').className='';document.getElementById('nextRide').innerHTML=outras.map(c=>`<article class="call"><h3>${esc(c.store)}</h3><p>${esc(c.client)} · ${nome[c.stage]||''} · ${money(c.pay)}</p><button class="btn primary" data-abrir="${esc(c.id)}">Abrir esta corrida</button></article>`).join('')}
- medir();return r};
-document.getElementById('nextRide').addEventListener('click',e=>{const b=e.target.closest('[data-abrir]');if(!b)return;const c=(window.__mfMine||[]).find(v=>String(v.id)===b.dataset.abrir);if(c){window.mfSel=c.id;active={...c};render()}});
-// Percurso real loja -> cliente, pelo GPS
-const chave=id=>'mf_rota_'+id,ler=id=>{try{return JSON.parse(localStorage.getItem(chave(id)))}catch(e){return null}},gravar=(id,v)=>{try{localStorage.setItem(chave(id),JSON.stringify(v))}catch(e){}};
-const emRota=()=>(window.__mfMine||[]).filter(c=>c.stage==='on_route');
-const dist=(a,b)=>{const R=Math.PI/180;return 12742000*Math.asin(Math.sqrt(Math.sin((b.lat-a.lat)*R/2)**2+Math.cos(a.lat*R)*Math.cos(b.lat*R)*Math.sin((b.lng-a.lng)*R/2)**2))};
-const ponto=window.mfPonto=p=>{if(!p||p.accuracy>50)return;const rotas=emRota(),agora={lat:p.latitude,lng:p.longitude,t:p.time||Date.now()};
- rotas.forEach(c=>{const v=ler(c.id)||{m:0,u:null,falha:false};if(!v.u){v.u=agora;return gravar(c.id,v)}
-  const d=dist(v.u,agora),s=(agora.t-v.u.t)/1000;
-  if(d<10){v.u.t=agora.t;return gravar(c.id,v)}
-  if(s>60&&d>250)v.falha=true; // ficou sem GPS: percurso incompleto
-  else if(d/Math.max(s,1)<45)v.m+=d/rotas.length; // trecho dividido entre os pedidos a bordo
-  v.u=agora;gravar(c.id,v)})};
-let vigia=null;
-function medir(){emRota().forEach(c=>{if(!ler(c.id)&&c.storeLat!=null)gravar(c.id,{m:0,u:{lat:+c.storeLat,lng:+c.storeLng,t:Date.now()},falha:false})});const precisa=emRota().length>0,nativo=window.Capacitor?.Plugins?.BackgroundGeolocation;
- if(precisa&&vigia===null){
-  if(nativo){vigia='…';nativo.addWatcher({backgroundTitle:'ManausFood',backgroundMessage:'Medindo o percurso da entrega',requestPermissions:true,distanceFilter:10},loc=>ponto(loc)).then(id=>vigia=id)}
-  else if(navigator.geolocation)vigia=navigator.geolocation.watchPosition(p=>ponto({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,time:p.timestamp}),()=>{},{enableHighAccuracy:true,maximumAge:0});
- }else if(!precisa&&vigia!==null&&vigia!=='…'){nativo?nativo.removeWatcher({id:vigia}):navigator.geolocation.clearWatch(vigia);vigia=null}}
-const terminar=finishRide;finishRide=async()=>{const id=active?.id;
- const fim=await new Promise(ok=>navigator.geolocation.getCurrentPosition(p=>ok(p),()=>ok(null),{enableHighAccuracy:true,timeout:10000,maximumAge:0}));
- if(fim)ponto({latitude:fim.coords.latitude,longitude:fim.coords.longitude,accuracy:fim.coords.accuracy,time:fim.timestamp});
- const v=id&&fim&&fim.coords.accuracy<=50&&ler(id);
- if(active?.stage==='on_route'&&v&&!v.falha&&v.m>0){const {error}=await window.mfGetDb().rpc('mf_ride_distance',{p_key:window.mfDriver.token,p_order:String(id),p_meters:Math.round(v.m)});if(error)console.warn('Percurso não salvo:',error.message)}
- window.mfSel=null;await terminar()};
-render();
-})();
-</script>
-<style id="mf-chat-cores">
-#mfRL p:not(.me){background:#ffd84d!important;color:#171717!important;border-left:7px solid #b45309;border-radius:4px 16px 16px 16px!important;margin:8px 48px 0 0!important}
-#mfRL p.me{background:#1456d9!important;color:#fff!important;border-right:7px solid #082f7a;border-radius:16px 4px 16px 16px!important;margin:8px 0 0 48px!important;text-align:right}
-#mfRL p{font-size:16px;line-height:1.35}
-#mfRL p::before{content:attr(data-de);display:block;font-size:12px;font-weight:800;margin-bottom:2px}
-</style>
-\n<script>
-/* ManausFood Android bridge: high-priority notifications + explicit permissions. */
-(()=>{
- const cap=()=>window.Capacitor?.Plugins||{};
- let ready=false;
- async function preparar(){
-  const L=cap().LocalNotifications;
-  if(!L)return false;
-  try{
-   if(!ready){
-    const p=await L.checkPermissions();
-    if(p.display!=='granted') await L.requestPermissions();
-    await L.createChannel({id:'mf_urgente',name:'Chamados e entregas',description:'Novas corridas e alertas importantes do ManausFood',importance:5,visibility:1,sound:'default',vibration:true,lights:true,lightColor:'#EF4D24'});
-    ready=true;
-   }
-   return true;
-  }catch(e){console.warn('Permissão de notificação:',e);return false}
- }
- window.mfAndroidNotify=async(title,body,id)=>{
-  const L=cap().LocalNotifications;
-  if(!L||!await preparar())return false;
-  try{await L.schedule({notifications:[{id:Number(id)||Math.floor(Date.now()%2147483000),title,body,channelId:'mf_urgente',schedule:{at:new Date(Date.now()+250)},smallIcon:'ic_stat_mf',largeIcon:'ic_launcher',autoCancel:true,extra:{screen:'chamados'}}]});return true}
-  catch(e){console.warn('Notificação Android:',e);return false}
- };
- window.mfAndroidPrepare=preparar;
- document.addEventListener('DOMContentLoaded',()=>{
-  const b=document.getElementById('onlineBtn');
-  b?.addEventListener('click',()=>{preparar();const G=cap().Geolocation;G?.requestPermissions?.().catch(()=>{});},{capture:true});
- });
-})();
-</script>
-
 </body></html>
-<style id="mf-chat-visual">
-body #mfRP:has(#mfRL),body .ov .sh:has(.log),body #mfHelpBox,body #mfHelpDriverBox,body .mfrv-chat>div{--c:#ff5a1f;box-sizing:border-box!important;background:#f5f2f0!important;color:#1d1d24!important;width:min(480px,100vw)!important;max-width:100vw!important;height:min(720px,88dvh)!important;max-height:100dvh!important;margin:auto!important;padding:0!important;border:0!important;border-radius:24px!important;overflow:hidden!important;box-shadow:0 24px 70px #0006!important;font-family:system-ui,sans-serif!important;pointer-events:auto!important}
-body .ov:has(.log),body .mfrv-chat{align-items:center!important;justify-content:center!important;padding:0!important}
-body #mfHelpModal,body #mfHelpDriverModal{inset:0!important;width:auto!important;align-items:center!important;justify-content:center!important}
-body #mfHelpBox,body #mfHelpDriverBox{--c:#6d3fd1;display:flex!important;flex-direction:column!important;gap:0!important}
-body .ov .sh:has(.log),body .mfrv-chat>div{display:flex!important;flex-direction:column!important;gap:0!important}
-body #mfRP:has(#mfRL):not([hidden]){position:fixed!important;inset:0!important;display:grid!important;grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr) auto!important}
-body #mfRP[data-c="sd"]{--c:#6d3fd1!important}
-body #mfRP:has(#mfRL)>button[data-back]{grid-area:1/1!important}
-body #mfRP:has(#mfRL)>b{grid-area:1/2/2/4!important}
-body #mfRP #mfRL{grid-area:2/1/3/4!important}
-body #mfRP #mfRI{grid-area:3/1/4/3!important}
-body #mfRP:has(#mfRL)>button[data-send]{grid-area:3/3!important}
-/* cabeçalho */
-body #mfRP:has(#mfRL)>button[data-back],body #mfRP:has(#mfRL)>b,body #mfHelpBox>div:first-child,body #mfHelpDriverBox>div:first-child,body .sh:has(.log)>.row:first-child,body .mfrv-chat>div>div:first-child{background:var(--c)!important;color:#fff!important;margin:0!important;border-radius:0!important;min-height:64px!important;box-sizing:border-box!important;align-self:stretch!important}
-body #mfRP:has(#mfRL)>b{display:flex!important;align-items:center!important;font-size:16px!important;padding:8px 14px 8px 4px!important}
-body #mfHelpBox>div:first-child,body #mfHelpDriverBox>div:first-child,body .sh:has(.log)>.row:first-child,body .mfrv-chat>div>div:first-child{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;padding:10px 14px!important}
-body #mfRP:has(#mfRL)>button[data-back],body #mfHelpClose,body #mfHelpDriverClose,body .sh:has(.log)>.row:first-child button,body .mfrv-chat>div>div:first-child button{flex:none!important;width:auto!important;border:0!important;background:#ffffff2e!important;color:#fff!important;border-radius:999px!important;padding:8px 14px!important;font-weight:700!important;margin:0!important}
-body #mfRP:has(#mfRL)>button[data-back]{border-radius:0!important;background:var(--c)!important;font-size:0!important;padding:0 8px 0 16px!important}
-body #mfRP:has(#mfRL)>button[data-back]::after{content:"‹";font-size:34px}
-/* mensagens */
-body #mfRL,body #mfHelpMsgs,body #mfHelpDriverMsgs,body .sh .log,body .mfrv-chat .log{flex:1!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;display:flex!important;flex-direction:column!important;gap:6px!important;padding:16px 14px!important;margin:0!important;border:0!important;border-radius:0!important;background:#f5f2f0!important}
-body #mfRP #mfRL p,body #mfHelpMsgs p,body #mfHelpDriverMsgs p,body .sh .log .msg,body .mfrv-chat .log p{align-self:flex-start!important;text-align:left!important;width:auto!important;max-width:80%!important;margin:0!important;padding:10px 14px!important;background:#fff!important;color:#1d1d24!important;border:0!important;border-radius:18px 18px 18px 5px!important;box-shadow:0 1px 3px #0000001a!important;font-size:15px!important;line-height:1.4!important;overflow-wrap:anywhere!important;flex:none!important}
-body #mfRP #mfRL p.me,body #mfHelpMsgs p.me,body #mfHelpDriverMsgs p.me,body .sh .log .msg.me,body .mfrv-chat .log p.me{align-self:flex-end!important;background:var(--c)!important;color:#fff!important;border-radius:18px 18px 5px 18px!important}
-body #mfHelpMsgs small,body #mfHelpDriverMsgs small{font-size:11px!important;opacity:.65!important;color:inherit!important}
-body .sh:has(.log)>small{text-align:center!important;font-size:11px!important;padding:6px!important;background:#f5f2f0!important;color:#8a817c!important}
-/* campo de escrever */
-body #mfHelpForm,body #mfHelpDriverForm,body .sh:has(.log)>.row:last-child,body .mfrv-chat form.send{display:flex!important;align-items:center!important;gap:8px!important;margin:0!important;padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px))!important;background:#fff!important}
-body #mfRP #mfRI,body #mfHelpForm input,body #mfHelpDriverForm input,body .sh:has(.log)>.row:last-child input,body .mfrv-chat form.send input{flex:1!important;min-width:0!important;width:100%!important;height:48px!important;box-sizing:border-box!important;margin:0!important;padding:0 18px!important;border:1px solid #e6e0dc!important;border-radius:999px!important;background:#f7f5f4!important;color:#1d1d24!important;font-size:16px!important}
-body #mfRP #mfRI{align-self:center!important;margin:10px 0 10px 10px!important;width:calc(100% - 10px)!important}
-body #mfRP:has(#mfRL)>button[data-send],body #mfHelpForm button,body #mfHelpDriverForm button,body .sh:has(.log)>.row:last-child button,body .mfrv-chat form.send button{flex:none!important;width:48px!important;height:48px!important;padding:0!important;margin:0!important;border:0!important;border-radius:50%!important;background:var(--c)!important;color:#fff!important;font-size:0!important;align-self:center!important}
-body #mfRP:has(#mfRL)>button[data-send]{margin:0 10px!important}
-body #mfRP:has(#mfRL)>button[data-send]::after,body #mfHelpForm button::after,body #mfHelpDriverForm button::after,body .sh:has(.log)>.row:last-child button::after,body .mfrv-chat form.send button::after{content:"➤";font-size:19px}
-@media(max-width:600px){body #mfRP:has(#mfRL),body .ov .sh:has(.log),body #mfHelpBox,body #mfHelpDriverBox,body .mfrv-chat>div{width:100vw!important;height:100dvh!important;border-radius:0!important}
-body #mfRP:has(#mfRL)>button[data-back],body #mfRP:has(#mfRL)>b,body #mfHelpBox>div:first-child,body #mfHelpDriverBox>div:first-child,body .sh:has(.log)>.row:first-child,body .mfrv-chat>div>div:first-child{padding-top:env(safe-area-inset-top,0px)!important;min-height:calc(64px + env(safe-area-inset-top,0px))!important}}
-</style>
-<style>body #mfw #mfwPainel{left:50%!important;right:auto!important;transform:translateX(-50%)!important;width:min(100%,560px)!important;margin:0!important;bottom:0!important;box-sizing:border-box!important}</style>
